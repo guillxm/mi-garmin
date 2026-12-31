@@ -90,7 +90,7 @@ export interface GarminClientOptions {
 export class GarminClient {
   readonly baseUrl: string;
   private readonly apiKey: string;
-  private readonly kv: KVNamespace;
+  private readonly kv?: KVNamespace;
   private readonly fetchImpl: typeof fetch;
   private readonly now: () => number;
   private fingerprint?: Promise<string>;
@@ -110,7 +110,7 @@ export class GarminClient {
       );
     }
     this.apiKey = key;
-    this.kv = env.OAUTH_KV;
+    this.kv = env.SHARED_PERSONAL === "true" ? undefined : env.OAUTH_KV;
     this.baseUrl = (env.GARMIN_API_BASE_URL?.trim() || DEFAULT_BASE_URL).replace(/\/+$/, "");
     this.fetchImpl = opts.fetchImpl ?? ((input, init) => fetch(input, init));
     this.now = opts.now ?? (() => Date.now() / 1000);
@@ -129,7 +129,7 @@ export class GarminClient {
       const fresh = (t: CachedToken | null | undefined) => t && t.expiresAt - this.now() > REFRESH_WINDOW_S;
       const mem = memoryTokens.get(key);
       if (fresh(mem)) return mem!;
-      const stored = await this.kv.get<CachedToken>(key, "json").catch(() => null);
+      const stored = await this.kv?.get<CachedToken>(key, "json").catch(() => null);
       if (fresh(stored)) {
         memoryTokens.set(key, stored!);
         return stored!;
@@ -148,6 +148,7 @@ export class GarminClient {
       res = await this.fetchImpl(this.baseUrl + TOKEN_PATH, {
         method: "POST",
         headers: { Accept: "*/*", Authorization: `ApiKey ${this.apiKey}` },
+        redirect: "error",
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch (err) {
@@ -155,7 +156,7 @@ export class GarminClient {
     }
     if (res.status === 429) throw new GarminRateLimitError(TOKEN_PATH, retryAfter(res));
     if (!res.ok) {
-      const body = await safeText(res);
+      const body = await safeText(res, Boolean(this.kv));
       if (res.status === 400 || res.status === 401 || res.status === 403) {
         throw new GarminAuthError(
           `Garmin rejected the API key (HTTP ${res.status}). It may be expired or revoked. ` +
@@ -172,7 +173,7 @@ export class GarminClient {
     const token = { accessToken, expiresAt: exp };
     memoryTokens.set(key, token);
     const ttl = Math.floor(exp - this.now());
-    if (ttl >= 60) await this.kv.put(key, JSON.stringify(token), { expirationTtl: ttl }).catch(() => {});
+    if (ttl >= 60) await this.kv?.put(key, JSON.stringify(token), { expirationTtl: ttl }).catch(() => {});
     return token;
   }
 
@@ -206,6 +207,7 @@ export class GarminClient {
     try {
       res = await this.fetchImpl(url.toString(), {
         headers: { Accept: accept, Authorization: `Bearer ${accessToken}` },
+        redirect: "error",
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch (err) {
@@ -226,7 +228,7 @@ export class GarminClient {
       return this.request(path, query, accept, attempt + 1);
     }
     if (!res.ok) {
-      const body = await safeText(res);
+      const body = await safeText(res, Boolean(this.kv));
       if (res.status === 401 || res.status === 403) {
         throw new GarminAuthError(`Garmin refused access to ${path} (HTTP ${res.status}). Check that the API key is still valid.`, res.status, path);
       }
@@ -245,7 +247,11 @@ function retryAfter(res: Response): number {
   return 15 * 60;
 }
 
-async function safeText(res: Response): Promise<string> {
+async function safeText(res: Response, include: boolean): Promise<string> {
+  if (!include) {
+    await res.body?.cancel();
+    return "";
+  }
   try {
     return (await res.text()).replace(/\s+/g, " ").trim().slice(0, 200);
   } catch {

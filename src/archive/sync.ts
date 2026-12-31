@@ -7,7 +7,6 @@
  * walks backwards through history a little at a time, so every invocation stays
  * inside the Workers subrequest and CPU limits.
  */
-import { isStarter } from "../starter/oauth";
 import type { ArchiveDatabase, ArchiveStatement } from "./database";
 import type { AppContext } from "../context";
 import { loadProfile, zoneFloorsFor } from "../context";
@@ -57,7 +56,6 @@ function handleStop(ctx: AppContext, err: unknown, what: string): void {
 
 /** Make sure the archive holds `datasets` for every date in the range. */
 export async function ensureDaily(ctx: AppContext, datasets: ArchivedDataset[], start: string, end: string): Promise<SyncOutcome> {
-  if (isStarter(ctx.env)) return { complete: false };
   if (end > ctx.today) end = ctx.today;
   if (start > end) return { complete: true };
   const recentFrom = addDays(ctx.today, -(RECENT_DAYS - 1));
@@ -146,7 +144,6 @@ async function pullActivities(ctx: AppContext, start: string, end: string): Prom
 
 /** Make sure the archive holds every activity in the range. */
 export async function ensureActivities(ctx: AppContext, start: string, end: string): Promise<SyncOutcome> {
-  if (isStarter(ctx.env)) return { complete: false };
   if (end > ctx.today) end = ctx.today;
   if (start > end) return { complete: true };
   if (ctx.rateLimitedFor) return { complete: false };
@@ -180,7 +177,6 @@ export interface FitImportResult {
 
 /** Download, decode and analyze one activity's FIT file, and store the results. */
 export async function importFit(ctx: AppContext, activityId: number): Promise<FitImportResult> {
-  if (isStarter(ctx.env)) return { status: "missing", error: "This Starter installation receives activity summaries." };
   let result: FitImportResult;
   // Counted before the work: a run killed by the CPU limit must not retry the same file forever.
   await ctx.db.prepare(`UPDATE activities SET fit_attempts = COALESCE(fit_attempts, 0) + 1 WHERE activity_id = ?`).bind(activityId).run();

@@ -4,7 +4,7 @@ import { z } from "zod";
 
 const user = (text: string) => ({ messages: [{ role: "user" as const, content: { type: "text" as const, text } }] });
 
-export function registerPrompts(server: McpServer, starter = false): void {
+export function registerPrompts(server: McpServer): void {
   server.registerPrompt(
     "morning_check_in",
     {
@@ -38,12 +38,11 @@ export function registerPrompts(server: McpServer, starter = false): void {
     },
     ({ sport }) =>
       user(
-        starter ? `Call analyze_activity${sport ? ` with sport=${sport}` : ""} for my latest activity. Summarize the available duration, distance and heart rate.` :
         `Call analyze_activity${sport ? ` with sport=${sport}` : ""} for my latest activity. If it is an interval session, explain the reps: the structure, how even they were, the fade, and how fast heart rate came down in the rests; do not discuss kilometre splits. Otherwise explain pacing (splits, negative or positive split) and aerobic decoupling. In both cases cover heart rate zones, any records, and the hidden Garmin metrics (VO2 max, performance condition). Keep it under 200 words. Then call show_view with preset activity for the same activity, a one-sentence note per section, and up to three next_steps.`,
       ),
   );
 
-  if (!starter) server.registerPrompt(
+  server.registerPrompt(
     "workout_progress",
     {
       title: "Workout progress",
@@ -56,7 +55,7 @@ export function registerPrompts(server: McpServer, starter = false): void {
       ),
   );
 
-  if (!starter) server.registerPrompt(
+  server.registerPrompt(
     "race_readiness",
     {
       title: "Race readiness",

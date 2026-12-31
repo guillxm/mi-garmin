@@ -25,13 +25,12 @@ The default deployment is a single-user server that each person deploys to their
 * **Data minimisation.** Tool output drops GPS coordinates, place names and personal identifiers unless the caller
   asks for location data explicitly.
 
-## Starter deployment
+## Shared Personal API deployment
 
-* `ACCESS_KEY` is an invitation for the consent flow. Only an OAuth grant bound to an account verified by Garmin can reach the shared MCP endpoint.
-* The Garmin callback uses browser-bound state and PKCE through the OAuth provider. It obtains the account identifier and permissions from Garmin. Garmin account passwords stay on Garmin. Garmin access and refresh tokens are not stored or returned by the shared Worker.
-* Each Garmin account has its own SQLite Durable Object. The server routes by the account in the OAuth grant. A Garmin deregistration deletes that account's archive and retires its grants. Permission reductions remove the corresponding data and require reconnection.
-* Garmin push delivers only to a secret URL configured in the developer portal. Keep request URL logging disabled for this deployment. The receiver routes each record by its Garmin account ID and stores the summary fields used by the archive.
-* Shared views are embedded in MCP clients. Private standalone view links are disabled in the shared deployment.
+* `ACCESS_KEY` admits users to the connection form. Only a client grant linked to the account authenticated by a fresh Garmin key exchange can access data. Email addresses and request parameters cannot select another user’s archive.
+* The server hashes the stable profile identifier returned by Garmin to select a separate SQLite Durable Object. Key renewal for that profile reuses its archive. Erasing the archive also invalidates its grants. Private standalone view links are disabled in this deployment.
+* Keys are encrypted with an individual key derived from `GARMIN_VAULT_SECRET` and the archive identity. The shared password cannot decrypt them. Short-lived Garmin bearer tokens stay in memory. Keep request logging disabled. The Worker administrator controls the code that uses the decrypted keys.
+* Rotating `ACCESS_KEY` retires existing client grants. If `GARMIN_VAULT_SECRET` changes, each user supplies their Garmin key again to restore access to their own archive.
 
 ## Choosing an access key
 

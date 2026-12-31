@@ -5,7 +5,6 @@ import { getMeta, setMeta } from "./archive/store";
 import { limitsFor, type Env, type Limits } from "./env";
 import { Budget, GarminClient, type GarminClientOptions } from "./garmin/client";
 import { getHeartRateZones, getProfileSettings } from "./garmin/endpoints";
-import { isStarter } from "./starter/oauth";
 import { addDays, daysBetween, isIsoDate, isValidTimeZone, todayIn } from "./util/dates";
 
 export interface AppContext {
@@ -47,16 +46,12 @@ export async function createContext(env: Env, opts: ContextOptions): Promise<App
     db: env.DB,
     limits,
     budget,
-    garmin: () => {
-      if (isStarter(env)) throw new Error("Garmin Starter uses push delivery.");
-      return (client ??= new GarminClient(env, budget, { fetchImpl: opts.fetchImpl, now: opts.now ? () => opts.now!() / 1000 : undefined }));
-    },
+    garmin: () => (client ??= new GarminClient(env, budget, { fetchImpl: opts.fetchImpl, now: opts.now ? () => opts.now!() / 1000 : undefined })),
     timeZone,
     today,
     now: nowMs,
     notes: [],
   };
-  if (isStarter(env)) ctx.notes.push("Data comes from Garmin Starter deliveries after connection. Missing days may not have synced yet.");
   const expiry = keyExpiry(env, today);
   if (expiry && expiry.daysLeft <= 14) ctx.notes.push(expiry.message);
   if (env.HRV_BASELINE_FROM?.trim() && !hrvBaselineFrom(env)) ctx.notes.push("HRV_BASELINE_FROM is not a valid YYYY-MM-DD date, so it is ignored.");
@@ -236,9 +231,6 @@ export async function loadProfile(ctx: AppContext, maxAgeHours = 24): Promise<{ 
   const cached = await getMeta<CachedProfile>(ctx.db, "profile").catch(() => null);
   let profile = cached && ctx.now - cached.fetchedAt < maxAgeHours * HOUR_MS ? cached : null;
   let changed = false;
-  if (!profile && isStarter(ctx.env)) {
-    profile = cached ?? { fetchedAt: ctx.now, settings: null, zones: null, facts: { unit: "km", timeZone: ctx.timeZone, hrZoneFloors: {} } };
-  }
   if (!profile) {
     try {
       if (ctx.budget.remaining < 3) throw new Error("budget");

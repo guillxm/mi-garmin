@@ -10,25 +10,28 @@ import { runCron } from "./archive/sync";
 import { getMeta, setMeta } from "./archive/store";
 import { createContext } from "./context";
 import type { Env } from "./env";
-import { isStarter, starterOrigin } from "./starter/oauth";
+import { isSharedPersonal, sharedOrigin } from "./shared/identity";
 import { resolveEnv } from "./web/key";
 
-export { GarminAccount } from "./starter/account";
+export { PersonalArchive } from "./shared/account";
 
 export default {
   async fetch(request: Request, rawEnv: Env, ctx: ExecutionContext): Promise<Response> {
-    const starter = isStarter(rawEnv);
-    const env = starter ? rawEnv : await resolveEnv(rawEnv);
     const requestOrigin = new URL(request.url).origin;
-    const origin = starter ? (starterOrigin(env) ?? requestOrigin) : env.PUBLIC_URL?.trim() ? new URL(env.PUBLIC_URL.trim()).origin : requestOrigin;
-    if (starter && requestOrigin !== origin) return new Response("Not found", { status: 404 });
+    if (isSharedPersonal(rawEnv)) {
+      const origin = sharedOrigin(rawEnv) ?? requestOrigin;
+      if (origin !== requestOrigin) return new Response("Not found", { status: 404 });
+      return providerFor(origin).fetch(request, rawEnv, ctx);
+    }
+    const env = await resolveEnv(rawEnv);
+    const origin = env.PUBLIC_URL?.trim() ? new URL(env.PUBLIC_URL.trim()).origin : requestOrigin;
     return providerFor(origin).fetch(request, env, ctx);
   },
 
   async scheduled(_controller: ScheduledController, rawEnv: Env, ctx: ExecutionContext): Promise<void> {
-    if (isStarter(rawEnv)) {
-      const origin = starterOrigin(rawEnv);
-      if (origin && rawEnv.OAUTH_KV) ctx.waitUntil(purgeStarterOAuth(rawEnv, origin));
+    if (isSharedPersonal(rawEnv)) {
+      const origin = sharedOrigin(rawEnv);
+      if (origin && rawEnv.OAUTH_KV) ctx.waitUntil(purgeSharedOAuth(rawEnv, origin));
       return;
     }
     const env = await resolveEnv(rawEnv);
@@ -52,9 +55,8 @@ async function purgeOAuth(env: Env, db: ArchiveDatabase, now: number): Promise<v
   }
 }
 
-/** Bound grant cleanup so inactive connectors do not accumulate indefinitely. */
-async function purgeStarterOAuth(env: Env, origin: string): Promise<void> {
-  const cursorKey = "mi-garmin:starter:purge:cursor";
+async function purgeSharedOAuth(env: Env, origin: string): Promise<void> {
+  const cursorKey = "mi-garmin:shared-personal:purge:cursor";
   const cursor = await env.OAUTH_KV.get(cursorKey);
   const result = await providerFor(origin).purgeExpiredData(env, { batchSize: 50, cursor: cursor ?? undefined });
   if (result.cursor) await env.OAUTH_KV.put(cursorKey, result.cursor);

@@ -52,33 +52,31 @@ No me pidas nunca la contraseña ACCESS_KEY ni la clave de Garmin en el chat.
 - **Si cambias `ACCESS_KEY`**, tendrás que volver a pegar la clave de Garmin y reconectar tu IA.
 - **Para borrar todo**: `/app`, Borrar todo. Después puedes eliminar el proyecto en Cloudflare.
 
-## Una instalación por persona
+## Instalación personal
 
 Las condiciones de la API personal de Garmin solo permiten usar la clave en herramientas que operas tú, para ti. No des tu dirección ni tu contraseña a otra persona: pásale este enlace para que instale la suya.
 
 La clave se guarda cifrada en tu base de datos. Cuando preguntas a una IA, los datos que lee pasan por esa IA. La API es de solo lectura: no cambia nada en Garmin ni envía entrenos al reloj.
 
-## Una dirección para varias personas con Garmin Starter
+## Una dirección y una contraseña para un grupo privado
 
-La configuración compartida usa una sola dirección `/mcp`. Cada persona escribe la contraseña común y pulsa **Conectar con Garmin**. Garmin confirma qué cuenta ha autorizado el acceso. Mi Garmin guarda sus entrenos, salud y calendario en un archivo propio y vincula su conector con ese archivo.
+El modo compartido usa la [API personal de Garmin](https://developer.garmin.com/gc-developer-program/personal/personal-faq/) y requiere una clave personal por cuenta. Cada persona añade la misma dirección `/mcp` a su IA. Al conectar, escribe la contraseña común y pega su clave de Garmin en el formulario. La API confirma el perfil y Mi Garmin vincula el conector con el archivo de esa persona. El correo es innecesario.
 
-### Configurar la instalación compartida
+Este modo guarda las claves cifradas en el Worker compartido. El administrador del Worker controla el entorno que las usa. Revisa las condiciones de la API Personal que aceptas en Garmin Connect antes de introducir una clave en una instalación administrada por otra persona. El modo personal de arriba permite que cada titular opere su propia instalación.
 
-1. Crea una aplicación aprobada en el [programa de desarrolladores de Garmin](https://developer.garmin.com/gc-developer-program/overview/) con Activity API y Health API. Declara los clientes de IA que vayan a consultar los datos y verifica las condiciones de la aplicación antes de usar cuentas reales.
-2. Con Node.js 22.19 o posterior, ejecuta `npm ci` y despliega con `npx wrangler deploy --config wrangler.starter.jsonc`. Esta configuración usa un KV propio para las conexiones de IA y un archivo SQLite por cuenta de Garmin. Define estos valores en **Settings → Variables and Secrets** del Worker compartido.
+### Desplegar el Worker compartido
+
+1. Con Node.js 22.19 o posterior, ejecuta `npm ci` y `npx wrangler deploy --config wrangler.shared.jsonc`. Esta configuración usa almacenamiento propio para las conexiones y un archivo SQLite por perfil.
+2. En **Settings → Variables and Secrets** del Worker, configura estos valores.
 
    | Variable | Valor |
    | --- | --- |
-   | `PUBLIC_URL` | Origen HTTPS público del Worker compartido, sin `/mcp` |
+   | `PUBLIC_URL` | Origen HTTPS del Worker compartido, sin `/mcp` |
    | `ACCESS_KEY` | Contraseña común nueva. Usa al menos 20 caracteres aleatorios |
-   | `GARMIN_CLIENT_ID` | ID de cliente de la aplicación Starter |
-   | `GARMIN_CLIENT_SECRET` | Secreto de cliente de la aplicación Starter |
-   | `GARMIN_PUSH_SECRET` | Secreto aleatorio de 32 bytes codificado en base64url, separado de `ACCESS_KEY` |
+   | `GARMIN_VAULT_SECRET` | Secreto independiente para cifrar las claves. Usa 32 bytes aleatorios codificados en base64url |
 
-3. En Garmin registra la redirección OAuth `PUBLIC_URL/garmin/callback`. Configura la entrega **Push** de resúmenes de actividad, diarios y de sueño, junto con bajas y cambios de permisos, hacia `PUBLIC_URL/garmin/push/<GARMIN_PUSH_SECRET>`. Trata esa URL como un secreto y mantén desactivado el registro de URLs de entrada de ese Worker.
-4. Comparte `PUBLIC_URL/mcp` y la contraseña común. Cada persona añade un conector con OAuth en su IA y autoriza su propia cuenta de Garmin. Después de sincronizar el reloj, `server_status` indica si han llegado datos. La primera conexión se debe verificar con los ejemplos y el entorno de Garmin del portal.
-
-Con Starter el archivo se llena desde los envíos de Garmin a partir de la conexión. Esta versión recibe resúmenes diarios, de sueño y de actividad. Los análisis que requieren archivos FIT y las consultas directas a la API Personal quedan disponibles en el modo personal. Los análisis del archivo y las vistas dentro del chat funcionan con las métricas que hayan llegado. Para desconectar la aplicación, revoca el acceso desde Garmin Connect.
+3. Comparte `PUBLIC_URL/mcp` y la contraseña común. Cada persona crea su propia [clave personal en Garmin Connect](https://connect.garmin.com/app/settings/personalApiToken) y la introduce en el formulario de conexión.
+4. Si renuevas la clave, vuelve a conectar la IA. Mi Garmin recupera el archivo del mismo perfil. Para borrar tu archivo y retirar el acceso de tus conectores, abre `/app` y usa **Borrar mi archivo** con una clave vigente de tu perfil.
 
 ## Créditos
 

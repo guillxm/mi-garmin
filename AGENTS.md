@@ -1,6 +1,6 @@
 # Working on Threshold
 
-An MCP server for Garmin data on Cloudflare Workers. It has a Personal API deployment and an opt-in Starter deployment. Read README.md first.
+An MCP server for Garmin data on Cloudflare Workers. Read README.md first.
 
 ## Commands
 
@@ -29,11 +29,11 @@ An MCP server for Garmin data on Cloudflare Workers. It has a Personal API deplo
   tool (`race_predictor`, `load_forecast`, `correlate`), not a prompt that asks the model to work it out.
 - Garmin payload shapes are not fully documented. Extract fields defensively (`num()`, `text()` in `flatten.ts`) and
   add the new shape to `test/helpers/mock-garmin.ts` with a test.
-- Keep the Personal API deployment single-user. Shared deployments use Garmin Starter OAuth and one isolated archive per verified Garmin account.
+- The default deployment is single-user. In the opt-in shared deployment, derive each account from its Garmin-verified profile. Never unlock an archive with a common password or a submitted email address alone.
 
 ## Onboarding (this copy)
 
 * The Garmin key is asked for on the `/authorize` page the first time an AI connects (`connectGarmin` in `src/web/key.ts`).
 * `/app` is one small Spanish page to see the address, renew the key and erase everything. No scripts, every value escaped.
 * `garmin_setup` tells the AI the steps. It never accepts a key: keys and passwords must not travel through a chat.
-* In the personal deployment, one install serves one person. In the Starter deployment, ACCESS_KEY only admits users to the Garmin OAuth flow. MCP grants carry the Garmin account and are checked against the current connection.
+* In shared mode, every MCP authorization requires the common password and a valid key for the caller’s verified Garmin profile. Keep the key-encryption secret independent of the common password.

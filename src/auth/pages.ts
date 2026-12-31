@@ -62,7 +62,7 @@ export const garminKeyFields = `<h2>Conecta tu Garmin</h2>
 <select id="d" name="days"><option value="365">1 año</option><option value="180">180 días</option><option value="90">90 días</option><option value="30">30 días</option></select>
 <p><small>Se guarda cifrada en tu propio servidor. Solo permite leer tus datos.</small></p>`;
 
-export function consentPage(details: ConsentDescription, handle: string, needsKey: boolean, error?: string, starter = false): string {
+export function consentPage(details: ConsentDescription, handle: string, needsKey: boolean, error?: string, shared = false): string {
   const name = escapeHtml(details.clientName);
   const origin = details.clientDomain
     ? `<p>Publicada por <strong>${escapeHtml(details.clientDomain)}</strong>.</p>`
@@ -84,16 +84,17 @@ ${error ? `<div class="box err">${escapeHtml(error)}</div>` : ""}
 <input type="hidden" name="redirect_host" value="${escapeHtml(details.redirectHost)}">
 <input type="hidden" name="loopback" value="${details.redirectIsLoopback ? "1" : ""}">
 <input type="text" name="username" value="mi-garmin" autocomplete="username" hidden>
-<label for="key">${starter ? "Contraseña común de acceso" : "Contraseña de acceso"}</label>
-<input id="key" type="password" name="access_key" autocomplete="current-password" required autofocus placeholder="${starter ? "La que te dio quien administra Mi Garmin" : "La que pusiste al instalarlo"}">
-${starter ? "<p>Garmin te pedirá iniciar sesión y autorizar el acceso a tu cuenta.</p>" : needsKey ? garminKeyFields : ""}
-<div class="row"><button type="submit" name="decision" value="deny" formnovalidate>No permitir</button><button class="primary" type="submit" name="decision" value="approve">${starter ? "Conectar con Garmin" : "Permitir"}</button></div>
+<label for="key">${shared ? "Contraseña común de acceso" : "Contraseña de acceso"}</label>
+<input id="key" type="password" name="access_key" autocomplete="current-password" required autofocus placeholder="${shared ? "La que te dio quien administra Mi Garmin" : "La que pusiste al instalarlo"}">
+${shared ? "<p>Introduce tu propia clave personal para vincular esta IA con tu cuenta de Garmin.</p>" : ""}
+${needsKey ? garminKeyFields : ""}
+<div class="row"><button type="submit" name="decision" value="deny" formnovalidate>No permitir</button><button class="primary" type="submit" name="decision" value="approve">Permitir</button></div>
 </form>`,
   );
 }
 
 /** Re-render after a wrong key, from the display fields the form carried (the request itself stays server-side). */
-export function consentRetryPage(form: FormData, handle: string, needsKey: boolean, error: string, starter = false): string {
+export function consentRetryPage(form: FormData, handle: string, needsKey: boolean, error: string, shared = false): string {
   const field = (k: string) => String(form.get(k) ?? "");
   const details: ConsentDescription = {
     clientId: "",
@@ -104,7 +105,7 @@ export function consentRetryPage(form: FormData, handle: string, needsKey: boole
     redirectIsLoopback: field("loopback") === "1",
     scope: [],
   };
-  return consentPage(details, handle, needsKey, error, starter);
+  return consentPage(details, handle, needsKey, error, shared);
 }
 
 export function messagePage(title: string, message: string): string {

@@ -1,16 +1,15 @@
-import type { GarminAccount } from "./starter/account";
 import type { ArchiveDatabase } from "./archive/database";
+import type { PersonalArchive } from "./shared/account";
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 
 export interface Env {
   DB: ArchiveDatabase;
   OAUTH_KV: KVNamespace;
-  /** Starter mode is enabled explicitly by its Worker configuration. */
-  GARMIN_MODE?: string;
-  GARMIN_ACCOUNTS?: DurableObjectNamespace<GarminAccount>;
-  GARMIN_CLIENT_ID?: string;
-  GARMIN_CLIENT_SECRET?: string;
-  GARMIN_PUSH_SECRET?: string;
+  /** Enables shared access to separate personal Garmin archives. */
+  SHARED_PERSONAL?: string;
+  /** Required in shared mode. Protects stored keys independently of the common password. */
+  GARMIN_VAULT_SECRET?: string;
+  PERSONAL_ARCHIVES?: DurableObjectNamespace<PersonalArchive>;
   /** Set by the OAuth provider for the default handler. */
   OAUTH_PROVIDER?: OAuthHelpers;
 

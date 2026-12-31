@@ -20,7 +20,6 @@ import { ensureActivities, FIT_ANALYSIS_VERSION, FIT_PENDING, importFit } from "
 import { loadProfile, type AppContext } from "../context";
 import { EFFORT_METERS, formatDuration, pace, POWER_DURATIONS } from "../fit/analyze";
 import { addDays, daysBetween, isIsoDate } from "../util/dates";
-import { isStarter } from "../starter/oauth";
 import { UserError } from "./format";
 import { columnar, dateArg, ensureMetric, READ, resolveDate, run, type ToolDeps } from "./tools";
 
@@ -477,7 +476,7 @@ export async function calendarData(ctx: AppContext, a: CalendarArgs) {
 export function registerCoachTools(server: McpServer, deps: ToolDeps): void {
   const metricNames = Object.keys(METRICS) as [string, ...string[]];
 
-  if (!isStarter(deps.env)) server.registerTool(
+  server.registerTool(
     "race_predictor",
     {
       title: "Race predictor and training paces",
@@ -548,7 +547,7 @@ export function registerCoachTools(server: McpServer, deps: ToolDeps): void {
     run(deps, correlateData),
   );
 
-  if (!isStarter(deps.env)) server.registerTool(
+  server.registerTool(
     "compare_workouts",
     {
       title: "Compare similar workouts",

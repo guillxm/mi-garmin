@@ -4,14 +4,13 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-10-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
-  // The Garmin push URL contains a secret. Do not retain request URLs for this Worker.
   "observability": { "enabled": false },
-  "vars": { "GARMIN_MODE": "starter" },
+  "vars": { "SHARED_PERSONAL": "true" },
   "kv_namespaces": [{ "binding": "OAUTH_KV" }],
   "durable_objects": {
-    "bindings": [{ "name": "GARMIN_ACCOUNTS", "class_name": "GarminAccount" }]
+    "bindings": [{ "name": "PERSONAL_ARCHIVES", "class_name": "PersonalArchive" }]
   },
-  "migrations": [{ "tag": "starter-v1", "new_sqlite_classes": ["GarminAccount"] }],
+  "migrations": [{ "tag": "shared-v1", "new_sqlite_classes": ["PersonalArchive"] }],
   "triggers": { "crons": ["*/30 * * * *"] },
   "keep_vars": true
 }
