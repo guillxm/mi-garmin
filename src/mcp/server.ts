@@ -11,6 +11,7 @@ import type { ProfileFacts } from "../context";
 import { REPO_URL, SERVER_NAME, SERVER_VERSION, type Env } from "../env";
 import type { GarminClientOptions } from "../garmin/client";
 import { isValidTimeZone, todayIn } from "../util/dates";
+import { isStarter } from "../starter/oauth";
 import { registerView } from "../view/tool";
 import { registerSetupTool } from "./setup";
 import { registerCoachTools } from "./coach";
@@ -18,6 +19,9 @@ import { registerPrompts } from "./prompts";
 import { registerTools } from "./tools";
 
 async function instructions(env: Env): Promise<string> {
+  if (isStarter(env)) {
+    return `Mi Garmin serves only the connected account's Garmin Starter archive. Today is ${todayIn(env.TIMEZONE)} (${env.TIMEZONE ?? "UTC"}). Garmin delivers sleep, daily summaries and activity summaries after connection. If data are missing, use server_status to check for deliveries. Never estimate missing metrics or ask for credentials in the chat.`;
+  }
   if (!env.GARMIN_API_KEY?.trim()) return "Garmin is not connected yet. Call garmin_setup and walk the user through its steps, one at a time, in their language. Never ask for the key or password in the chat.";
   let tz = env.TIMEZONE?.trim();
   if (!tz || !isValidTimeZone(tz)) {
@@ -43,11 +47,11 @@ export function buildServer(env: Env, instructionsText: string | undefined, orig
     { capabilities: { tools: {}, prompts: {}, resources: {} }, instructions: instructionsText },
   );
   registerSetupTool(server, env, origin);
-  if (!env.GARMIN_API_KEY?.trim()) return server;
+  if (!isStarter(env) && !env.GARMIN_API_KEY?.trim()) return server;
   registerTools(server, { env, garminOptions });
   registerCoachTools(server, { env, garminOptions });
   registerView(server, { env, garminOptions }, origin);
-  registerPrompts(server);
+  registerPrompts(server, isStarter(env));
   return server;
 }
 

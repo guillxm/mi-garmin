@@ -1,3 +1,4 @@
+import type { ArchiveDatabase } from "./database";
 /**
  * Read-only SQL over the archive.
  *
@@ -102,7 +103,7 @@ export function checkReadOnly(sql: string): string {
   if (!words.length || (words[0] !== "select" && words[0] !== "with")) throw new SqlRejected("The archive is read-only: send one SELECT query (WITH ... SELECT is fine).");
   for (const w of words) {
     if (FORBIDDEN.has(w)) throw new SqlRejected(`The archive is read-only; "${w.toUpperCase()}" is not allowed.`);
-    if (w.startsWith("_cf_") || w === "d1_migrations") throw new SqlRejected("Internal tables are not available.");
+    if (w.startsWith("_cf_") || w === "d1_migrations" || w === "garmin_account") throw new SqlRejected("Internal tables are not available.");
   }
   if (words.includes("meta")) throw new SqlRejected("The meta table holds server state and is not available; use server_status instead.");
   return query;
@@ -115,7 +116,7 @@ export interface SqlResult {
   truncated: boolean;
 }
 
-export async function runReadOnly(db: D1Database, sql: string, maxRows = 500): Promise<SqlResult> {
+export async function runReadOnly(db: ArchiveDatabase, sql: string, maxRows = 500): Promise<SqlResult> {
   const query = checkReadOnly(sql);
   // Wrapping caps the rows D1 returns, whatever LIMIT the query has.
   const wrapped = `SELECT * FROM (${query}) LIMIT ${maxRows + 1}`;

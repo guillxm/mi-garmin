@@ -6,6 +6,7 @@ export default defineConfig({
     cloudflareTest({
       wrangler: { configPath: "./wrangler.jsonc" },
       miniflare: {
+        durableObjects: { GARMIN_ACCOUNTS: { className: "GarminAccount", useSQLite: true } },
         bindings: {
           GARMIN_API_KEY: "test-garmin-key",
           ACCESS_KEY: "test-access-key-0123456789",

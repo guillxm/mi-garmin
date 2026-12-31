@@ -8,15 +8,17 @@
  *  - `Authorization: Bearer <ACCESS_KEY>` for clients that send headers
  *    (Claude Code, Cursor, VS Code, Codex, Gemini CLI, mcp-remote).
  *
- * This is a single-user server, as Garmin's Personal API terms require.
+ * Starter mode uses ACCESS_KEY as an invitation and bound Garmin authorization as identity.
  */
-import { AuthorizationError, CimdFetchError, OAuthProvider, type OAuthHelpers } from "@cloudflare/workers-oauth-provider";
+import { AuthorizationError, authorizationErrorRedirect, CimdFetchError, OAuthProvider, type OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import { MIN_ACCESS_KEY_LENGTH, SERVER_VERSION, type Env } from "../env";
 import { handleMcp } from "../mcp/server";
+import { ACCOUNT_ID, beginGarmin, GARMIN_CALLBACK, isStarter, starterConfigured, verifyGarmin } from "../starter/oauth";
+import { GARMIN_PUSH_PATH, receiveGarminPush } from "../starter/push";
 import { serveView } from "../view/page";
 import { handleWeb } from "../web/app";
 import { connectGarmin } from "../web/key";
-import { consentPage, consentRetryPage, landingPage, messagePage, type SetupStatus } from "./pages";
+import { consentPage, consentRetryPage, escapeHtml, landingPage, layout, messagePage, type SetupStatus } from "./pages";
 
 export const SCOPE = "garmin:read";
 const OWNER = "owner";
@@ -81,13 +83,14 @@ const html = (body: string, status = 200, headers?: Headers) => {
 async function authorize(request: Request, env: Env, exec: ExecutionContext): Promise<Response> {
   const oauth = env.OAUTH_PROVIDER as OAuthHelpers;
   const status = setupStatus(env);
-  if (status.accessKey !== "ok" || status.bindings.length) return html(landingPage(status), 503);
-  const needsKey = !status.garminKey;
+  const starter = isStarter(env);
+  if (!starter && (status.accessKey !== "ok" || status.bindings.length)) return html(landingPage(status), 503);
+  const origin = new URL(request.url).origin;
+  const needsKey = !starter && !status.garminKey;
   try {
     if (request.method === "GET") {
       const authRequest = await oauth.parseAuthRequest(request);
-      const remember = { secret: await rememberSecret(env), subject: OWNER };
-      if (!needsKey && (await oauth.isConsentRemembered(request, authRequest, remember))) {
+      if (!starter && !needsKey && (await oauth.isConsentRemembered(request, authRequest, { secret: await rememberSecret(env), subject: OWNER }))) {
         const { redirectTo } = await oauth.completeAuthorization({
           request: authRequest,
           userId: OWNER,
@@ -99,9 +102,10 @@ async function authorize(request: Request, env: Env, exec: ExecutionContext): Pr
       }
       const details = await oauth.describeConsent(authRequest);
       const consent = await oauth.beginConsent(authRequest);
-      return html(consentPage(details, consent.handle, needsKey), 200, consent.headers);
+      return html(consentPage(details, consent.handle, needsKey, undefined, starter), 200, consent.headers);
     }
     if (request.method === "POST") {
+      if (starter && request.headers.get("Origin") !== origin) return new Response("Petición no permitida", { status: 403 });
       const form = await request.formData();
       const handle = String(form.get("handle") ?? "");
       if (form.get("decision") !== "approve") {
@@ -111,7 +115,11 @@ async function authorize(request: Request, env: Env, exec: ExecutionContext): Pr
       if (!(await matchesAccessKey(env, String(form.get("access_key") ?? "")))) {
         // The handle is not consumed, so the owner can try again on the same page.
         await new Promise((r) => setTimeout(r, 750));
-        return html(consentRetryPage(form, handle, needsKey, "Esa contraseña no es correcta."), 401);
+        return html(consentRetryPage(form, handle, needsKey, "Esa contraseña no es correcta.", starter), 401);
+      }
+      if (starter) {
+        const approved = await oauth.approveConsent(request, handle, { scope: [SCOPE] });
+        return beginGarmin(oauth, approved, env, origin, await keyEpoch(env));
       }
       if (needsKey) {
         const problem = await connectGarmin(request, env, exec, form);
@@ -140,9 +148,67 @@ async function authorize(request: Request, env: Env, exec: ExecutionContext): Pr
   }
 }
 
+async function garminCallback(request: Request, env: Env, origin: string): Promise<Response> {
+  if (request.method !== "GET") return new Response("Method not allowed", { status: 405, headers: { Allow: "GET" } });
+  const oauth = env.OAUTH_PROVIDER!;
+  let flow: Awaited<ReturnType<typeof oauth.finishUpstream<{ verifier: string; epoch: string }>>>;
+  try {
+    flow = await oauth.finishUpstream(request);
+  } catch {
+    return html(messagePage("Conexión caducada", "Empieza otra vez desde tu IA."), 400);
+  }
+  flow.headers.set("Referrer-Policy", "no-referrer");
+  const url = new URL(request.url);
+  const code = url.searchParams.get("code");
+  const error = url.searchParams.has("error");
+  const fail = (reason: "access_denied" | "temporarily_unavailable") => {
+    flow.headers.set("Location", authorizationErrorRedirect(flow.request, reason));
+    return new Response(null, { status: 302, headers: flow.headers });
+  };
+  if (error || !code || !flow.data || flow.data.epoch !== await keyEpoch(env)) return fail("access_denied");
+
+  try {
+    const { id, permissions } = await verifyGarmin(env, origin, code, flow.data.verifier);
+    if (!permissions.health && !permissions.activities) return fail("access_denied");
+
+    const account = env.GARMIN_ACCOUNTS!.getByName(id);
+    const grant = await account.linkGarmin(permissions, (request.cf as { timezone?: string } | undefined)?.timezone);
+    const { redirectTo } = await oauth.completeAuthorization({
+      request: flow.request,
+      userId: `starter-${id}`,
+      scope: [SCOPE],
+      metadata: { via: "Garmin Connect" },
+      props: { accountId: id, garminGrant: grant, keyEpoch: flow.data.epoch },
+    });
+    flow.headers.set("Location", redirectTo);
+    return new Response(null, { status: 302, headers: flow.headers });
+  } catch {
+    return fail("temporarily_unavailable");
+  }
+}
+
+async function starterPages(request: Request, env: Env, ctx: ExecutionContext, url: URL): Promise<Response> {
+  const ready = starterConfigured(env) && setupStatus(env).accessKey === "ok";
+  if (url.pathname === "/health") {
+    return Response.json({ ok: ready, version: SERVER_VERSION }, { headers: { "Cache-Control": "no-store" } });
+  }
+  if (!ready) return html(messagePage("Servidor pendiente de configurar", "El administrador debe configurar el acceso de Garmin Starter."), 503);
+  if (url.pathname === "/authorize") return authorize(request, env, ctx);
+  if (url.pathname === GARMIN_CALLBACK) return garminCallback(request, env, url.origin);
+  if (url.pathname.startsWith(GARMIN_PUSH_PATH)) return receiveGarminPush(request, env, url.pathname);
+  if (url.pathname === "/" || url.pathname === "/app") {
+    return html(layout("Mi Garmin", `<h1>Conecta tu Garmin desde tu IA</h1>
+<p>Añade esta dirección como conector con OAuth.</p><code class="addr">${escapeHtml(url.origin)}/mcp</code>
+<p>Usa la contraseña de acceso que te han dado e inicia sesión en Garmin cuando se abra su página.</p>
+<p>Para desconectar la aplicación, revoca su acceso desde Garmin Connect.</p>`));
+  }
+  return new Response("Not found", { status: 404 });
+}
+
 const defaultHandler = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
+    if (isStarter(env)) return starterPages(request, env, ctx, url);
     const status = setupStatus(env);
     if (url.pathname === "/app" || url.pathname.startsWith("/app/")) {
       if (status.accessKey !== "ok" || status.bindings.length) return Response.redirect(`${url.origin}/`, 302);
@@ -171,7 +237,7 @@ const defaultHandler = {
 
 const apiHandler = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    const props = ctx.props as { keyEpoch?: string } | undefined;
+    const props = ctx.props as { keyEpoch?: string; accountId?: string; garminGrant?: string; owner?: boolean } | undefined;
     if (props?.keyEpoch !== (await keyEpoch(env))) {
       // Issued before the access key was rotated.
       return new Response("The access key changed; connect again.", {
@@ -179,6 +245,14 @@ const apiHandler = {
         headers: { "WWW-Authenticate": `Bearer error="invalid_token", error_description="The access key changed; connect again."` },
       });
     }
+    if (isStarter(env)) {
+      if (!starterConfigured(env)) return Response.json({ error: "server_not_configured" }, { status: 503 });
+      if (!props?.accountId || !ACCOUNT_ID.test(props.accountId) || !props.garminGrant) {
+        return new Response("Connect Garmin again.", { status: 401, headers: { "WWW-Authenticate": 'Bearer error="invalid_token"' } });
+      }
+      return env.GARMIN_ACCOUNTS!.getByName(props.accountId).mcp(request, props.garminGrant);
+    }
+    if (!props?.owner) return new Response("Connect Garmin again.", { status: 401, headers: { "WWW-Authenticate": 'Bearer error="invalid_token"' } });
     // Sin clave de Garmin el MCP responde igual, con una sola herramienta que explica cómo conectarla.
     const problems = setupProblems(env).filter((p) => !/^(ACCESS_KEY|GARMIN_API_KEY)/.test(p));
     if (problems.length) return Response.json({ error: "server_not_configured", problems }, { status: 503 });
@@ -208,7 +282,7 @@ export function providerFor(origin: string): OAuthProvider<Env> {
       refreshTokenTTL: 90 * 24 * 3600,
       refreshTokenIdleTTL: 30 * 24 * 3600,
       resolveExternalToken: async ({ token, env }) =>
-        (await matchesAccessKey(env, token)) ? { props: { owner: true, via: "access key", keyEpoch: await keyEpoch(env) }, audience: resource } : null,
+        !isStarter(env) && (await matchesAccessKey(env, token)) ? { props: { owner: true, via: "access key", keyEpoch: await keyEpoch(env) }, audience: resource } : null,
     });
     providers.set(origin, provider);
   }

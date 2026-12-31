@@ -1,6 +1,7 @@
 /** La guía de alta para la IA. Da pasos y un enlace: nunca acepta la clave, que quedaría escrita en el chat. */
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Env } from "../env";
+import { isStarter } from "../starter/oauth";
 import { KEY_SETTINGS_URL } from "../garmin/client";
 
 export function registerSetupTool(server: McpServer, env: Env, origin: string): void {
@@ -13,6 +14,17 @@ export function registerSetupTool(server: McpServer, env: Env, origin: string): 
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async () => {
+      if (isStarter(env)) {
+        const data = {
+          connected: true,
+          steps: [
+            `Añade ${origin}/mcp en tu IA con OAuth.`,
+            "Introduce la contraseña de acceso e inicia sesión en Garmin Connect para autorizar tu cuenta.",
+            "Sincroniza tu reloj con Garmin Connect. Usa server_status para comprobar si han llegado datos.",
+          ],
+        };
+        return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
+      }
       const data = {
         connected: Boolean(env.GARMIN_API_KEY?.trim()),
         key_expires: env.GARMIN_KEY_EXPIRES ?? null,

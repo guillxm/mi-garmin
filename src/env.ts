@@ -1,8 +1,16 @@
+import type { GarminAccount } from "./starter/account";
+import type { ArchiveDatabase } from "./archive/database";
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 
 export interface Env {
-  DB: D1Database;
+  DB: ArchiveDatabase;
   OAUTH_KV: KVNamespace;
+  /** Starter mode is enabled explicitly by its Worker configuration. */
+  GARMIN_MODE?: string;
+  GARMIN_ACCOUNTS?: DurableObjectNamespace<GarminAccount>;
+  GARMIN_CLIENT_ID?: string;
+  GARMIN_CLIENT_SECRET?: string;
+  GARMIN_PUSH_SECRET?: string;
   /** Set by the OAuth provider for the default handler. */
   OAUTH_PROVIDER?: OAuthHelpers;
 

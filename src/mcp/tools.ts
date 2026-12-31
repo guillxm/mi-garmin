@@ -21,6 +21,7 @@ import { jwtClaims, type GarminClientOptions } from "../garmin/client";
 import { compact } from "../garmin/compact";
 import { DAY_ENDPOINTS, RANGE_DATASETS, downloadActivity, fetchRange, getActivity, getActivityWorkouts, getProfileSettings } from "../garmin/endpoints";
 import { addDays, daysBetween, isIsoDate, weekStart } from "../util/dates";
+import { isStarter } from "../starter/oauth";
 import { fail, ok, UserError } from "./format";
 
 export const dateArg = z
@@ -247,6 +248,10 @@ export async function activityData(ctx: AppContext, a: { activity_id?: number; s
     strength: current ? strengthOf(current) : undefined,
     source,
   });
+  if (isStarter(ctx.env)) {
+    if (!row) throw new UserError("This activity is not in your Garmin archive.");
+    return { data: await result(null, "Garmin activity summary", row), notes: ["Only the activity summary is available in this Starter installation."] };
+  }
   // An analysis from an older version lacks today's sections, so it is decoded again.
   if (simple && row?.fit_status === "done" && (row.fit_version ?? 1) >= FIT_ANALYSIS_VERSION && row.fit_json) {
     return { data: await result(JSON.parse(row.fit_json) as ActivityAnalysis, "archive (decoded FIT file)", row) };
@@ -474,6 +479,7 @@ export async function recordsData(ctx: AppContext, a: { sport: string; start_dat
 }
 
 export function registerTools(server: McpServer, deps: ToolDeps): void {
+  const starter = isStarter(deps.env);
   server.registerTool(
     "daily_briefing",
     {
@@ -616,6 +622,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     {
       title: "Analyze activity",
       description:
+        starter ? "Summary of one activity delivered by Garmin, with duration, distance and any available heart-rate metrics." :
         "Deep analysis of one activity from its original FIT file. workout names the session type; an interval session gets its reps (structure such as '10 x 1000 m', each rep's time, pace, HR and rest, HR drop in the rests, fade and consistency) instead of kilometre splits. Also: summary, HR zone time, best efforts (fastest 200 m to marathon, power curve 5s-60min) with records flagging all-time and 12-month bests, aerobic decoupling and efficiency (steady efforts only; grade-adjusted on hilly runs), running form, strength sets, NP/IF/TSS, and metrics Garmin hides from the API (VO2 max, performance condition). Heart rate is cleaned of sensor spikes. Lists come as columns plus rows. Omit activity_id for the latest activity.",
       inputSchema: {
         activity_id: z.number().int().positive().optional().describe("From list_activities. Default: the latest activity"),
@@ -639,7 +646,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     }),
   );
 
-  server.registerTool(
+  if (!starter) server.registerTool(
     "personal_records",
     {
       title: "Personal records",
@@ -657,12 +664,13 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     run(deps, recordsData),
   );
 
-  const datasetNames = Object.keys(RANGE_DATASETS) as [string, ...string[]];
+  const datasetNames = (starter ? ["sleep", "daily_summaries"] : Object.keys(RANGE_DATASETS)) as [string, ...string[]];
   server.registerTool(
     "get_health_data",
     {
       title: "Get health data",
-      description: `Garmin's own records for a date range, compacted (sample streams dropped unless asked). Long ranges are split to fit Garmin's limits. Datasets: ${datasetNames
+      description: starter ? "Sleep and daily summaries delivered by Garmin. Use server_status to check data coverage." :
+      `Garmin's own records for a date range, compacted (sample streams dropped unless asked). Long ranges are split to fit Garmin's limits. Datasets: ${datasetNames
         .map((d) => `${d} (${RANGE_DATASETS[d].description})`)
         .join("; ")}. Prefer daily_briefing, recovery_analysis or metric_trend for analysis.`,
       inputSchema: {
@@ -675,6 +683,12 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     },
     run(deps, async (ctx, a: { dataset: string; start_date?: string; end_date?: string; include_samples: boolean }) => {
       const [start, end] = resolveRange(ctx, a.start_date, a.end_date, 7, 92);
+      if (starter) {
+        const { results } = await ctx.db.prepare("SELECT date, json FROM raw_daily WHERE dataset = ? AND date BETWEEN ? AND ? AND json IS NOT NULL ORDER BY date")
+          .bind(a.dataset, start, end).all<{ date: string; json: string }>();
+        const days = results.map(({ date, json }) => ({ date, ...(compact(JSON.parse(json), { samples: a.include_samples }) as object) }));
+        return { data: { dataset: a.dataset, from: start, to: end, days } };
+      }
       const spec = RANGE_DATASETS[a.dataset];
       const result = await fetchRange(ctx.garmin(), spec, start, end);
       const days = [...result.byDay.entries()].map(([date, item]) => ({ date, ...(compact(item, { samples: a.include_samples }) as object) }));
@@ -683,12 +697,13 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     }),
   );
 
-  const dayKinds = Object.keys(DAY_ENDPOINTS) as [string, ...string[]];
+  const dayKinds = (starter ? ["sleep", "heart_rate"] : Object.keys(DAY_ENDPOINTS)) as [string, ...string[]];
   server.registerTool(
     "get_day_detail",
     {
       title: "Get day detail",
-      description: `One day of one Garmin dataset in full detail. Kinds: ${dayKinds.map((k) => `${k} (${DAY_ENDPOINTS[k].description})`).join("; ")}.`,
+      description: starter ? "Sleep summary or daily resting, minimum and maximum heart rate delivered by Garmin." :
+      `One day of one Garmin dataset in full detail. Kinds: ${dayKinds.map((k) => `${k} (${DAY_ENDPOINTS[k].description})`).join("; ")}.`,
       inputSchema: {
         kind: z.enum(dayKinds),
         date: dateArg.optional().describe("Default: today. Sleep belongs to the date the night ends"),
@@ -698,6 +713,13 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     },
     run(deps, async (ctx, a: { kind: string; date?: string; include_samples: boolean }) => {
       const date = resolveDate(ctx, a.date);
+      if (starter) {
+        const dataset = a.kind === "heart_rate" ? "daily_summaries" : "sleep";
+        const row = await ctx.db.prepare("SELECT json FROM raw_daily WHERE dataset = ? AND date = ?").bind(dataset, date).first<{ json: string | null }>();
+        const raw = row?.json ? JSON.parse(row.json) : null;
+        const detail = a.kind === "heart_rate" && raw ? { restingHeartRate: raw.restingHeartRate, minHeartRate: raw.minHeartRate, maxHeartRate: raw.maxHeartRate } : raw;
+        return { data: { kind: a.kind, date, detail: compact(detail) ?? null } };
+      }
       const raw = await DAY_ENDPOINTS[a.kind].fetch(ctx.garmin(), date, ctx.today);
       return { data: { kind: a.kind, date, detail: compact(raw, { samples: a.include_samples }) ?? null } };
     }),
@@ -707,7 +729,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     "get_activity",
     {
       title: "Get activity (Garmin JSON)",
-      description: "Garmin's stored record of one activity (summary, splits, device, gear), compacted, plus the structured workout followed if any. analyze_activity gives the deeper FIT-based analysis.",
+      description: starter ? "Summary of one activity delivered by Garmin." : "Garmin's stored record of one activity (summary, splits, device, gear), compacted, plus the structured workout followed if any. analyze_activity gives the deeper FIT-based analysis.",
       inputSchema: {
         activity_id: z.number().int().positive(),
         include_workout: z.boolean().default(false),
@@ -716,6 +738,11 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       annotations: READ,
     },
     run(deps, async (ctx, a: { activity_id: number; include_workout: boolean; include_location: boolean }) => {
+      if (starter) {
+        const row = await readActivity(ctx.db, a.activity_id);
+        if (!row?.raw_json) throw new UserError("This activity is not in your Garmin archive.");
+        return { data: { activity: compact(JSON.parse(row.raw_json)) } };
+      }
       const garmin = ctx.garmin();
       const detail = await getActivity(garmin, a.activity_id);
       const workout = a.include_workout ? await getActivityWorkouts(garmin, a.activity_id).catch(() => null) : undefined;
@@ -754,7 +781,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     }),
   );
 
-  server.registerTool(
+  if (!starter) server.registerTool(
     "sync_now",
     {
       title: "Sync now",
@@ -789,11 +816,19 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     "server_status",
     {
       title: "Server status",
-      description: "Health check and archive coverage: configuration, Garmin key and token, key expiry, what the archive holds per dataset, backfill progress, the last background run. Use when data looks missing or a tool fails.",
+      description: starter ? "Coverage and last delivery from Garmin Starter." : "Health check and archive coverage: configuration, Garmin key and token, key expiry, what the archive holds per dataset, backfill progress, the last background run. Use when data looks missing or a tool fails.",
       inputSchema: { check_garmin: z.boolean().default(true).describe("Make one live call to Garmin to verify the key") },
       annotations: READ,
     },
     run(deps, async (ctx, a: { check_garmin: boolean }) => {
+      if (starter) {
+        const [daily, activities, lastDelivery] = await Promise.all([
+          ctx.db.prepare("SELECT dataset, COUNT(*) AS days_with_data, MIN(date) AS first, MAX(date) AS last FROM raw_daily GROUP BY dataset").all(),
+          ctx.db.prepare("SELECT COUNT(*) AS total, MIN(date) AS first, MAX(date) AS last FROM activities").first(),
+          getMeta<number>(ctx.db, "last_garmin_push"),
+        ]);
+        return { data: { mode: "Garmin Starter", last_delivery: lastDelivery ? new Date(lastDelivery).toISOString() : "none yet", daily: daily.results, activities } };
+      }
       const env = ctx.env;
       const checks: Array<{ check: string; ok: boolean; detail: string }> = [];
       checks.push({ check: "Garmin key", ok: Boolean(env.GARMIN_API_KEY?.trim()), detail: env.GARMIN_API_KEY?.trim() ? "set" : "missing: call garmin_setup for the steps" });
@@ -849,7 +884,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     }),
   );
 
-  server.registerTool(
+  if (!starter) server.registerTool(
     "garmin_api_get",
     {
       title: "Garmin API GET (advanced)",

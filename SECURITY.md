@@ -9,7 +9,7 @@
 
 ## Design
 
-Threshold is a single-user server that each person deploys to their own Cloudflare account.
+The default deployment is a single-user server that each person deploys to their own Cloudflare account.
 
 * **Secrets.** The access key lives in a Worker secret; the Garmin key is stored as described above. The Garmin key is exchanged for a
   24-hour bearer token, which is cached in the owner's KV namespace. Neither key is logged or returned by any tool.
@@ -24,6 +24,14 @@ Threshold is a single-user server that each person deploys to their own Cloudfla
   rejects write and schema keywords outside string literals, blocks internal tables and server state, and caps rows.
 * **Data minimisation.** Tool output drops GPS coordinates, place names and personal identifiers unless the caller
   asks for location data explicitly.
+
+## Starter deployment
+
+* `ACCESS_KEY` is an invitation for the consent flow. Only an OAuth grant bound to an account verified by Garmin can reach the shared MCP endpoint.
+* The Garmin callback uses browser-bound state and PKCE through the OAuth provider. It obtains the account identifier and permissions from Garmin. Garmin account passwords stay on Garmin. Garmin access and refresh tokens are not stored or returned by the shared Worker.
+* Each Garmin account has its own SQLite Durable Object. The server routes by the account in the OAuth grant. A Garmin deregistration deletes that account's archive and retires its grants. Permission reductions remove the corresponding data and require reconnection.
+* Garmin push delivers only to a secret URL configured in the developer portal. Keep request URL logging disabled for this deployment. The receiver routes each record by its Garmin account ID and stores the summary fields used by the archive.
+* Shared views are embedded in MCP clients. Private standalone view links are disabled in the shared deployment.
 
 ## Choosing an access key
 

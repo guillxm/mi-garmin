@@ -1,14 +1,16 @@
 /** Per-invocation state shared by tools and the cron job. */
+import type { ArchiveDatabase, ArchiveResult } from "./archive/database";
 import { ensureSchema } from "./archive/schema";
 import { getMeta, setMeta } from "./archive/store";
 import { limitsFor, type Env, type Limits } from "./env";
 import { Budget, GarminClient, type GarminClientOptions } from "./garmin/client";
 import { getHeartRateZones, getProfileSettings } from "./garmin/endpoints";
+import { isStarter } from "./starter/oauth";
 import { addDays, daysBetween, isIsoDate, isValidTimeZone, todayIn } from "./util/dates";
 
 export interface AppContext {
   env: Env;
-  db: D1Database;
+  db: ArchiveDatabase;
   limits: Limits;
   budget: Budget;
   garmin(): GarminClient;
@@ -45,12 +47,16 @@ export async function createContext(env: Env, opts: ContextOptions): Promise<App
     db: env.DB,
     limits,
     budget,
-    garmin: () => (client ??= new GarminClient(env, budget, { fetchImpl: opts.fetchImpl, now: opts.now ? () => opts.now!() / 1000 : undefined })),
+    garmin: () => {
+      if (isStarter(env)) throw new Error("Garmin Starter uses push delivery.");
+      return (client ??= new GarminClient(env, budget, { fetchImpl: opts.fetchImpl, now: opts.now ? () => opts.now!() / 1000 : undefined }));
+    },
     timeZone,
     today,
     now: nowMs,
     notes: [],
   };
+  if (isStarter(env)) ctx.notes.push("Data comes from Garmin Starter deliveries after connection. Missing days may not have synced yet.");
   const expiry = keyExpiry(env, today);
   if (expiry && expiry.daysLeft <= 14) ctx.notes.push(expiry.message);
   if (env.HRV_BASELINE_FROM?.trim() && !hrvBaselineFrom(env)) ctx.notes.push("HRV_BASELINE_FROM is not a valid YYYY-MM-DD date, so it is ignored.");
@@ -186,7 +192,7 @@ async function archiveFacts(ctx: AppContext): Promise<ArchiveFacts> {
     ctx.db.prepare(`SELECT value AS v, date FROM best_efforts WHERE effort = '20min_hr' AND date >= ? ORDER BY value DESC LIMIT 1`).bind(yearAgo),
     ctx.db.prepare(`SELECT value AS v, date FROM best_efforts WHERE effort = '60min_hr' AND date >= ? ORDER BY value DESC LIMIT 1`).bind(yearAgo),
   ]);
-  const one = (r: D1Result<Record<string, number | string | null>>) => r.results[0];
+  const one = (r: ArchiveResult<Record<string, number | string | null>>) => r.results[0];
   const out: ArchiveFacts = { at: ctx.now };
   const r = one(rhr);
   if (r && typeof r.v === "number" && Number(r.n) >= 7) out.restingHr = Math.round(r.v);
@@ -230,6 +236,9 @@ export async function loadProfile(ctx: AppContext, maxAgeHours = 24): Promise<{ 
   const cached = await getMeta<CachedProfile>(ctx.db, "profile").catch(() => null);
   let profile = cached && ctx.now - cached.fetchedAt < maxAgeHours * HOUR_MS ? cached : null;
   let changed = false;
+  if (!profile && isStarter(ctx.env)) {
+    profile = cached ?? { fetchedAt: ctx.now, settings: null, zones: null, facts: { unit: "km", timeZone: ctx.timeZone, hrZoneFloors: {} } };
+  }
   if (!profile) {
     try {
       if (ctx.budget.remaining < 3) throw new Error("budget");

@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "mi-garmin-compartido",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  // The Garmin push URL contains a secret. Do not retain request URLs for this Worker.
+  "observability": { "enabled": false },
+  "vars": { "GARMIN_MODE": "starter" },
+  "kv_namespaces": [{ "binding": "OAUTH_KV" }],
+  "durable_objects": {
+    "bindings": [{ "name": "GARMIN_ACCOUNTS", "class_name": "GarminAccount" }]
+  },
+  "migrations": [{ "tag": "starter-v1", "new_sqlite_classes": ["GarminAccount"] }],
+  "triggers": { "crons": ["*/30 * * * *"] },
+  "keep_vars": true
+}

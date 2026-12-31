@@ -88,7 +88,8 @@ export async function connectGarmin(request: Request, env: Env, exec: ExecutionC
     return "No se ha podido hablar con Garmin. Prueba otra vez en un momento.";
   }
   const zone = (request.cf as { timezone?: string } | undefined)?.timezone;
-  const timeZone = zone && isValidTimeZone(zone) ? zone : undefined;
+  const configuredZone = env.TIMEZONE?.trim();
+  const timeZone = configuredZone && isValidTimeZone(configuredZone) ? configuredZone : zone && isValidTimeZone(zone) ? zone : undefined;
   const days = Number(form.get("days"));
   await ensureSchema(env.DB);
   await saveGarminKey(env, key, { timeZone, expires: [30, 90, 180, 365].includes(days) ? addDays(todayIn(timeZone), days) : undefined });
