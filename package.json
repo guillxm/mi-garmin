@@ -1,0 +1,70 @@
+{
+  "name": "mi-garmin",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Tu propio MCP de Garmin para Claude, ChatGPT y otras IA, en tu cuenta de Cloudflare.",
+  "license": "MIT",
+  "type": "module",
+  "keywords": [
+    "garmin",
+    "garmin-mcp",
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "garmin-connect",
+    "garmin-api",
+    "personal-api",
+    "claude",
+    "chatgpt",
+    "hrv",
+    "training-load",
+    "fit",
+    "cloudflare-workers",
+    "fitness",
+    "running",
+    "cycling"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm test && wrangler deploy --dry-run --outdir .wrangler/dry-run",
+    "gen:fit-profile": "node scripts/gen-fit-profile.mjs",
+    "gen:view": "node scripts/gen-view.mjs"
+  },
+  "dependencies": {
+    "@cloudflare/workers-oauth-provider": "^1.2.4",
+    "@modelcontextprotocol/sdk": "^1.32.1",
+    "fflate": "^0.8.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.4.7",
+    "@cloudflare/workers-types": "^5.20261023.1",
+    "@garmin/fitsdk": "^21.218.0",
+    "@types/node": "^22.20.5",
+    "typescript": "~5.9.3",
+    "vitest": "^5.0.5",
+    "wrangler": "^4.152.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "ACCESS_KEY": {
+        "description": "Inventa una contraseña de 20 caracteres o más y guárdala. Te la pedirá al conectar Claude o ChatGPT. NO es tu clave de Garmin."
+      },
+      "DB": {
+        "description": "Tu archivo privado de datos (se crea solo)."
+      },
+      "OAUTH_KV": {
+        "description": "Accesos de las apps conectadas (se crea solo)."
+      }
+    }
+  },
+  "overrides": {
+    "ws": "^8.23.4"
+  }
+}
