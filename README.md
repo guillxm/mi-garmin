@@ -11,15 +11,29 @@ Tu propio MCP de Garmin para Claude, ChatGPT y otras IA. Se instala una vez, en 
 
 ## Instalación
 
-1. Pulsa **Instalar en Cloudflare**.
-2. En `ACCESS_KEY`, inventa una contraseña de 20 caracteres o más y guárdala. **No es tu clave de Garmin.**
-3. Al acabar, copia la dirección que termina en `.workers.dev` y añádele `/mcp`.
-4. En Claude o ChatGPT, crea un conector personalizado con esa dirección y pulsa conectar.
-5. Se abre una página: escribe tu contraseña, sigue los pasos para crear la clave de Garmin y pégala ahí.
+### 1. Instala tu copia
+
+Pulsa **Instalar en Cloudflare**, inicia sesión y conecta tu GitHub cuando lo pida. En la página de configuración:
+
+| Campo | Qué poner |
+|---|---|
+| Nombre del repositorio | `mi-garmin`. Si ya tienes uno con ese nombre, usa otro |
+| Nombre del proyecto | `mi-garmin`. Formará parte de tu dirección |
+| Repositorio privado | Márcalo, si aparece |
+| `ACCESS_KEY` | Una contraseña inventada de 20 caracteres o más. Guárdala. **No es tu clave de Garmin** |
+| Base de datos (DB) y KV | Crear nuevos, con el nombre que propone |
+| Compilación y despliegue | No lo toques |
+
+Pulsa desplegar y copia la dirección que termina en `.workers.dev`.
+
+### 2. Conecta tu IA y tu Garmin
+
+1. En Claude o ChatGPT, crea un conector personalizado con tu dirección seguida de `/mcp` y pulsa conectar.
+2. Se abre una página: escribe tu contraseña, sigue los pasos para crear la clave de Garmin y pégala ahí.
 
 Vuelves a la IA ya conectado. Prueba con: «¿Cómo estoy hoy para entrenar?». Los últimos días llegan en unos minutos; el historial se completa solo.
 
-Para conectar otra IA, repite el paso 4. Ya solo pide la contraseña.
+Para conectar otra IA, repite el paso 2. Ya solo pide la contraseña.
 
 ## Si prefieres que te guíe una IA
 
