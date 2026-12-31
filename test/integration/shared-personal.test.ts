@@ -25,6 +25,7 @@ beforeEach(() => {
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     if (url.hostname !== "garmin.mock") return realFetch(input, init);
+    expect(init?.redirect).toBe("manual");
     const auth = new Headers(init?.headers).get("Authorization") ?? "";
     if (url.pathname === TOKEN_PATH) {
       const account = users.get(auth.slice("ApiKey ".length));

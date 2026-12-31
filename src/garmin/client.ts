@@ -148,7 +148,8 @@ export class GarminClient {
       res = await this.fetchImpl(this.baseUrl + TOKEN_PATH, {
         method: "POST",
         headers: { Accept: "*/*", Authorization: `ApiKey ${this.apiKey}` },
-        redirect: "error",
+        // Treat redirects as HTTP errors without forwarding credentials.
+        redirect: "manual",
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch (err) {
@@ -207,7 +208,7 @@ export class GarminClient {
     try {
       res = await this.fetchImpl(url.toString(), {
         headers: { Accept: accept, Authorization: `Bearer ${accessToken}` },
-        redirect: "error",
+        redirect: "manual",
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch (err) {

@@ -1,5 +1,5 @@
 import type { Env } from "../env";
-import { Budget, GarminAuthError, GarminClient, GarminRateLimitError } from "../garmin/client";
+import { Budget, GarminAuthError, GarminClient, GarminError, GarminRateLimitError } from "../garmin/client";
 import { addDays, isValidTimeZone, todayIn } from "../util/dates";
 
 const encoder = new TextEncoder();
@@ -48,9 +48,11 @@ export async function identifyPersonalKey(request: Request, env: Env, form: Form
   const timeZone = configured && isValidTimeZone(configured) ? configured : detected && isValidTimeZone(detected) ? detected : undefined;
   const today = todayIn(timeZone);
 
+  const garmin = new GarminClient({ ...env, GARMIN_API_KEY: key }, new Budget(4));
+  let stage = "validar la clave";
   try {
-    const garmin = new GarminClient({ ...env, GARMIN_API_KEY: key }, new Budget(4));
     await garmin.token(true);
+    stage = "leer el perfil";
     const summary = await garmin.get<{ userProfileId?: unknown } | null>(ACCOUNT_PATH, { calendarDate: today });
     const profileId = summary?.userProfileId;
     const profile = typeof profileId === "number" && Number.isSafeInteger(profileId) ? String(profileId) : profileId;
@@ -64,6 +66,9 @@ export async function identifyPersonalKey(request: Request, env: Env, form: Form
   } catch (error) {
     if (error instanceof GarminAuthError) return "Garmin no reconoce esa clave personal. Revísala o crea una nueva.";
     if (error instanceof GarminRateLimitError) return "Garmin pide esperar. Prueba en unos minutos.";
-    return "No se ha podido confirmar tu cuenta con Garmin. Prueba de nuevo en un momento.";
+    const detail = error instanceof GarminError
+      ? error.status ? `respuesta HTTP ${error.status}` : "sin respuesta HTTP"
+      : "respuesta inesperada";
+    return `No se ha podido ${stage} en Garmin (${detail}). Prueba de nuevo en un momento.`;
   }
 }
