@@ -35,6 +35,8 @@ Vuelves a la IA ya conectado. Prueba con: «¿Cómo estoy hoy para entrenar?». 
 
 Para conectar otra IA, repite el paso 2. Ya solo pide la contraseña.
 
+Si al abrir la dirección pone **Falta un paso**, la contraseña no se guardó al instalar. La propia página explica cómo añadirla en Cloudflare.
+
 ## Si prefieres que te guíe una IA
 
 ```text

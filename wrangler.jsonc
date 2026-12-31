@@ -12,7 +12,7 @@
   // Refresh recent days, backfill history, and decode FIT files in small steps.
   "triggers": { "crons": ["*/10 * * * *"] },
   // Keep settings you change in the dashboard (TIMEZONE, PLAN, ...) when a new version deploys.
-  "keep_vars": true,
-  // Lo único que se pide al desplegar. La clave de Garmin se pega después, al conectar la IA.
-  "secrets": { "required": ["ACCESS_KEY"] }
+  // ACCESS_KEY no se marca como obligatoria a propósito: si falta, el despliegue termina igual y la web
+  // explica cómo ponerla. Marcada, falla a medias, con la base de datos ya creada, y no se puede reintentar.
+  "keep_vars": true
 }
