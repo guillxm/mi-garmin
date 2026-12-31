@@ -98,6 +98,7 @@ describe("clave de Garmin", () => {
     expect(html).toContain(`${ORIGIN}/mcp`);
     expect(html).toMatch(/[1-9]\d* entrenos guardados/);
     expect(html).toContain("caduca en 90 días");
+    expect(html).toContain("Qué puedes pedirle a tu IA");
     expect(html).not.toContain(GOOD);
     expect(await toolNames()).toHaveLength(24);
   });

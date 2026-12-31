@@ -5,6 +5,7 @@ import { ensureSchema } from "../archive/schema";
 import { todayIn } from "../util/dates";
 import { keyExpiry } from "../context";
 import type { Env } from "../env";
+import { featuresList } from "./features";
 import { connectGarmin, eraseEverything } from "./key";
 import { clearCookie, hasSession, sameOrigin, sessionCookie } from "./session";
 
@@ -34,7 +35,7 @@ async function home(env: Env, origin: string, message?: { ok?: string; err?: str
   const top = `${message?.ok ? `<div class="box" role="status"><strong>${escapeHtml(message.ok)}</strong></div>` : ""}${error(message?.err)}`;
   const status = message?.err ? 400 : 200;
   const logout = `<form method="post" action="/app/salir"><div class="row"><button>Cerrar sesión</button></div></form>`;
-  if (!connected) return page("Conecta tu Garmin", `${top}${keyForm}${logout}`, status);
+  if (!connected) return page("Conecta tu Garmin", `${top}${keyForm}<div style="margin-top:20px">${featuresList}</div>${logout}`, status);
 
   await ensureSchema(env.DB);
   const acts = await env.DB.prepare(`SELECT COUNT(*) AS n FROM activities`).first<{ n: number }>();
@@ -45,6 +46,7 @@ async function home(env: Env, origin: string, message?: { ok?: string; err?: str
     `${top}<h1>Garmin conectado</h1><p>${acts?.n ?? 0} entrenos guardados. ${life}</p>
 <h2>Dirección para tu IA</h2><code class="addr">${escapeHtml(origin)}/mcp</code>
 <p>En Claude: Ajustes, Conectores, añadir conector personalizado. En ChatGPT: activa el modo desarrollador en los ajustes de conectores y crea uno con OAuth. Al conectar te pedirá tu contraseña de acceso.</p>
+${featuresList}
 ${env.webKey ? `<details><summary>Renovar la clave de Garmin</summary>${keyForm}<p style="margin-top:14px"><small>Usa la misma cuenta de Garmin. Si es otra, borra antes los datos.</small></p></details>` : "<p>La clave está guardada como GARMIN_API_KEY en Cloudflare. Cámbiala allí.</p>"}
 <details><summary>Borrar todo</summary><p>Borra de tu servidor la clave, los entrenos y los datos de salud. No se puede deshacer. En Garmin no cambia nada.</p><form method="post" action="/app/borrar"><label for="b">Escribe BORRAR para confirmar</label><input id="b" name="confirm" autocomplete="off" required><div class="row"><button class="danger">Borrar todo</button></div></form></details>${logout}`,
     status,
