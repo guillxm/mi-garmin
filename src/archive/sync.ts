@@ -7,6 +7,7 @@
  * walks backwards through history a little at a time, so every invocation stays
  * inside the Workers subrequest and CPU limits.
  */
+import type { ArchiveDatabase, ArchiveStatement } from "./database";
 import type { AppContext } from "../context";
 import { loadProfile, zoneFloorsFor } from "../context";
 import { analyzeFit } from "../fit/analyze";
@@ -76,7 +77,7 @@ export async function ensureDaily(ctx: AppContext, datasets: ArchivedDataset[], 
     try {
       for (const [s, e] of chunks) {
         const result = await fetchRange(ctx.garmin(), spec, s, e);
-        const statements: D1PreparedStatement[] = [];
+        const statements: ArchiveStatement[] = [];
         for (const [ws, we] of result.fetched) for (const d of eachDate(ws, we)) statements.push(...dailyStatements(ctx.db, dataset, d, result.byDay.get(d), ctx.now));
         for (const f of result.failed) for (const d of eachDate(f.start, f.end)) statements.push(...dailyStatements(ctx.db, dataset, d, undefined, ctx.now));
         await runBatched(ctx.db, statements);
@@ -133,7 +134,7 @@ async function pullActivities(ctx: AppContext, start: string, end: string): Prom
   for (;;) {
     const page = await searchActivities(ctx.garmin(), { start: offset, limit: ACTIVITY_PAGE_SIZE, startDate: start, endDate: end });
     const items = Array.isArray(page) ? page : [];
-    const statements = items.map((a) => activityStatement(ctx.db, a, ctx.now)).filter((s): s is D1PreparedStatement => s !== null);
+    const statements = items.map((a) => activityStatement(ctx.db, a, ctx.now)).filter((s): s is ArchiveStatement => s !== null);
     await runBatched(ctx.db, statements);
     total += items.length;
     if (items.length < ACTIVITY_PAGE_SIZE) return total;
@@ -205,7 +206,7 @@ export async function importFit(ctx: AppContext, activityId: number): Promise<Fi
 async function storeFitResult(ctx: AppContext, activityId: number, result: FitImportResult): Promise<void> {
   const a = result.analysis;
   const f = a?.archive;
-  const statements: D1PreparedStatement[] = [
+  const statements: ArchiveStatement[] = [
     ctx.db
       .prepare(
         // A decoded file gets its attempts back, so a later analysis version can read it again.
@@ -378,6 +379,6 @@ export async function runCron(ctx: AppContext): Promise<CronReport> {
   return report;
 }
 
-export async function backfillState(db: D1Database): Promise<BackfillState | null> {
+export async function backfillState(db: ArchiveDatabase): Promise<BackfillState | null> {
   return getMeta<BackfillState>(db, "backfill");
 }

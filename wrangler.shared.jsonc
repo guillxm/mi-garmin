@@ -1,0 +1,16 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "mi-garmin-compartido",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "observability": { "enabled": false },
+  "vars": { "SHARED_PERSONAL": "true" },
+  "kv_namespaces": [{ "binding": "OAUTH_KV" }],
+  "durable_objects": {
+    "bindings": [{ "name": "PERSONAL_ARCHIVES", "class_name": "PersonalArchive" }]
+  },
+  "migrations": [{ "tag": "shared-v1", "new_sqlite_classes": ["PersonalArchive"] }],
+  "triggers": { "crons": ["*/30 * * * *"] },
+  "keep_vars": true
+}

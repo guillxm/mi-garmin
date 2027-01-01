@@ -1,7 +1,8 @@
 /** Reads and writes for the D1 archive. */
+import type { ArchiveDatabase, ArchiveStatement } from "./database";
 import { ACTIVITY_COLUMNS, DAILY_COLUMNS, flattenActivity, flattenDaily, type ArchivedDataset, type Row } from "./flatten";
 
-export async function getMeta<T>(db: D1Database, key: string): Promise<T | null> {
+export async function getMeta<T>(db: ArchiveDatabase, key: string): Promise<T | null> {
   const row = await db.prepare(`SELECT value FROM meta WHERE key = ?`).bind(key).first<{ value: string }>();
   if (!row) return null;
   try {
@@ -11,18 +12,18 @@ export async function getMeta<T>(db: D1Database, key: string): Promise<T | null>
   }
 }
 
-export function setMetaStmt(db: D1Database, key: string, value: unknown): D1PreparedStatement {
+export function setMetaStmt(db: ArchiveDatabase, key: string, value: unknown): ArchiveStatement {
   return db
     .prepare(`INSERT INTO meta (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`)
     .bind(key, JSON.stringify(value), Date.now());
 }
 
-export async function setMeta(db: D1Database, key: string, value: unknown): Promise<void> {
+export async function setMeta(db: ArchiveDatabase, key: string, value: unknown): Promise<void> {
   await setMetaStmt(db, key, value).run();
 }
 
 /** Statements that store one day of one dataset: the raw item and its columns. */
-export function dailyStatements(db: D1Database, dataset: ArchivedDataset, date: string, item: unknown, fetchedAt: number): D1PreparedStatement[] {
+export function dailyStatements(db: ArchiveDatabase, dataset: ArchivedDataset, date: string, item: unknown, fetchedAt: number): ArchiveStatement[] {
   const row = item === undefined ? null : flattenDaily(dataset, item);
   const columns = DAILY_COLUMNS[dataset];
   const values = columns.map((c) => (row ? (row[c] ?? null) : null));
@@ -41,7 +42,7 @@ const ACTIVITY_UPDATE = ACTIVITY_COLUMNS.filter((c) => c !== "activity_id")
   .map((c) => `${c} = excluded.${c}`)
   .join(", ");
 
-export function activityStatement(db: D1Database, activity: unknown, now: number): D1PreparedStatement | null {
+export function activityStatement(db: ArchiveDatabase, activity: unknown, now: number): ArchiveStatement | null {
   const row = flattenActivity(activity);
   if (!row) return null;
   return db
@@ -52,12 +53,12 @@ export function activityStatement(db: D1Database, activity: unknown, now: number
 }
 
 /** Run statements in batches that stay well inside D1's per-batch limits. */
-export async function runBatched(db: D1Database, statements: D1PreparedStatement[], size = 50): Promise<void> {
+export async function runBatched(db: ArchiveDatabase, statements: ArchiveStatement[], size = 50): Promise<void> {
   for (let i = 0; i < statements.length; i += size) await db.batch(statements.slice(i, i + size));
 }
 
 /** When each date of a dataset was last fetched. */
-export async function fetchedDates(db: D1Database, dataset: ArchivedDataset, start: string, end: string): Promise<Map<string, number>> {
+export async function fetchedDates(db: ArchiveDatabase, dataset: ArchivedDataset, start: string, end: string): Promise<Map<string, number>> {
   const { results } = await db
     .prepare(`SELECT date, fetched_at FROM raw_daily WHERE dataset = ? AND date BETWEEN ? AND ?`)
     .bind(dataset, start, end)
@@ -67,7 +68,7 @@ export async function fetchedDates(db: D1Database, dataset: ArchivedDataset, sta
 
 export type DailyRow = Row & { date: string };
 
-export async function readDaily(db: D1Database, start: string, end: string): Promise<DailyRow[]> {
+export async function readDaily(db: ArchiveDatabase, start: string, end: string): Promise<DailyRow[]> {
   const { results } = await db.prepare(`SELECT * FROM daily WHERE date BETWEEN ? AND ? ORDER BY date`).bind(start, end).all<DailyRow>();
   return results;
 }
@@ -137,7 +138,7 @@ const ACTIVITY_SELECT = `activity_id, name, type, sport, date, start_local, dist
 /** The `activities` columns every analysis reads, for queries that select rows themselves. */
 export const ACTIVITY_FIELDS = ACTIVITY_SELECT;
 
-export async function readActivities(db: D1Database, start: string, end: string): Promise<ActivityRow[]> {
+export async function readActivities(db: ArchiveDatabase, start: string, end: string): Promise<ActivityRow[]> {
   const { results } = await db
     .prepare(`SELECT ${ACTIVITY_SELECT} FROM activities WHERE date BETWEEN ? AND ? ORDER BY start_local`)
     .bind(start, end)
@@ -145,6 +146,6 @@ export async function readActivities(db: D1Database, start: string, end: string)
   return results;
 }
 
-export async function readActivity(db: D1Database, id: number): Promise<(ActivityRow & { raw_json: string | null; fit_json: string | null }) | null> {
+export async function readActivity(db: ArchiveDatabase, id: number): Promise<(ActivityRow & { raw_json: string | null; fit_json: string | null }) | null> {
   return db.prepare(`SELECT ${ACTIVITY_SELECT}, raw_json, fit_json FROM activities WHERE activity_id = ?`).bind(id).first();
 }

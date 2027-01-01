@@ -1,8 +1,15 @@
+import type { ArchiveDatabase } from "./archive/database";
+import type { PersonalArchive } from "./shared/account";
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 
 export interface Env {
-  DB: D1Database;
+  DB: ArchiveDatabase;
   OAUTH_KV: KVNamespace;
+  /** Enables shared access to separate personal Garmin archives. */
+  SHARED_PERSONAL?: string;
+  /** Required in shared mode. Protects stored keys independently of the common password. */
+  GARMIN_VAULT_SECRET?: string;
+  PERSONAL_ARCHIVES?: DurableObjectNamespace<PersonalArchive>;
   /** Set by the OAuth provider for the default handler. */
   OAUTH_PROVIDER?: OAuthHelpers;
 

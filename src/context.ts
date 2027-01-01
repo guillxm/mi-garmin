@@ -1,4 +1,5 @@
 /** Per-invocation state shared by tools and the cron job. */
+import type { ArchiveDatabase, ArchiveResult } from "./archive/database";
 import { ensureSchema } from "./archive/schema";
 import { getMeta, setMeta } from "./archive/store";
 import { limitsFor, type Env, type Limits } from "./env";
@@ -8,7 +9,7 @@ import { addDays, daysBetween, isIsoDate, isValidTimeZone, todayIn } from "./uti
 
 export interface AppContext {
   env: Env;
-  db: D1Database;
+  db: ArchiveDatabase;
   limits: Limits;
   budget: Budget;
   garmin(): GarminClient;
@@ -186,7 +187,7 @@ async function archiveFacts(ctx: AppContext): Promise<ArchiveFacts> {
     ctx.db.prepare(`SELECT value AS v, date FROM best_efforts WHERE effort = '20min_hr' AND date >= ? ORDER BY value DESC LIMIT 1`).bind(yearAgo),
     ctx.db.prepare(`SELECT value AS v, date FROM best_efforts WHERE effort = '60min_hr' AND date >= ? ORDER BY value DESC LIMIT 1`).bind(yearAgo),
   ]);
-  const one = (r: D1Result<Record<string, number | string | null>>) => r.results[0];
+  const one = (r: ArchiveResult<Record<string, number | string | null>>) => r.results[0];
   const out: ArchiveFacts = { at: ctx.now };
   const r = one(rhr);
   if (r && typeof r.v === "number" && Number(r.n) >= 7) out.restingHr = Math.round(r.v);

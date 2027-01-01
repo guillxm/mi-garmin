@@ -4,7 +4,7 @@
  * ACCESS_KEY deja de poder descifrarse y la web la vuelve a pedir.
  */
 import { ensureSchema } from "../archive/schema";
-import { getMeta, setMeta } from "../archive/store";
+import { getMeta, setMetaStmt } from "../archive/store";
 import { runCron } from "../archive/sync";
 import { createContext } from "../context";
 import { MIN_ACCESS_KEY_LENGTH, type Env } from "../env";
@@ -32,10 +32,14 @@ async function hkdf(env: Env, purpose: string): Promise<CryptoKey> {
   return crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt: enc.encode("mi-entreno"), info: enc.encode(purpose) }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
 }
 
-export async function saveGarminKey(env: Env, key: string, extra: { expires?: string; timeZone?: string }): Promise<void> {
+export async function garminKeyStatement(env: Env, key: string, extra: { expires?: string; timeZone?: string }) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const data = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await hkdf(env, "garmin-key"), enc.encode(key)));
-  await setMeta(env.DB, META, { iv: b64(iv), data: b64(data), ...extra } satisfies Stored);
+  return setMetaStmt(env.DB, META, { iv: b64(iv), data: b64(data), ...extra } satisfies Stored);
+}
+
+export async function saveGarminKey(env: Env, key: string, extra: { expires?: string; timeZone?: string }): Promise<void> {
+  await (await garminKeyStatement(env, key, extra)).run();
 }
 
 /**
@@ -88,7 +92,8 @@ export async function connectGarmin(request: Request, env: Env, exec: ExecutionC
     return "No se ha podido hablar con Garmin. Prueba otra vez en un momento.";
   }
   const zone = (request.cf as { timezone?: string } | undefined)?.timezone;
-  const timeZone = zone && isValidTimeZone(zone) ? zone : undefined;
+  const configuredZone = env.TIMEZONE?.trim();
+  const timeZone = configuredZone && isValidTimeZone(configuredZone) ? configuredZone : zone && isValidTimeZone(zone) ? zone : undefined;
   const days = Number(form.get("days"));
   await ensureSchema(env.DB);
   await saveGarminKey(env, key, { timeZone, expires: [30, 90, 180, 365].includes(days) ? addDays(todayIn(timeZone), days) : undefined });

@@ -2,6 +2,7 @@
  * The archive schema. It is created and upgraded on first use, so a fresh
  * deploy needs no migration step.
  */
+import type { ArchiveDatabase } from "./database";
 import { ACTIVITY_COLUMNS_V1, DAILY_COLUMNS } from "./flatten";
 
 // Migration 1 builds its tables from these lists, so they are part of a shipped migration:
@@ -158,7 +159,7 @@ function isMissingMetaTable(err: unknown): boolean {
   return /no such table:\s*["'`\[]?meta["'`\]]?\b/i.test(errorText(err));
 }
 
-async function readSchemaVersion(db: D1Database): Promise<number> {
+async function readSchemaVersion(db: ArchiveDatabase): Promise<number> {
   try {
     const row = await db.prepare(`SELECT value FROM meta WHERE key = 'schema_version'`).first<{ value: string }>();
     if (!row) return 0;
@@ -173,7 +174,7 @@ async function readSchemaVersion(db: D1Database): Promise<number> {
   }
 }
 
-async function filterExistingColumns(db: D1Database, statements: string[]): Promise<string[]> {
+async function filterExistingColumns(db: ArchiveDatabase, statements: string[]): Promise<string[]> {
   const columnsByTable = new Map<string, Set<string>>();
   const pending: string[] = [];
   for (const sql of statements) {
@@ -199,15 +200,15 @@ async function filterExistingColumns(db: D1Database, statements: string[]): Prom
   return pending;
 }
 
-let schemaReady = false;
+let readyDatabases = new WeakSet<ArchiveDatabase>();
 
 /** Reset the per-isolate schema cache (for tests). */
 export function resetSchemaCache(): void {
-  schemaReady = false;
+  readyDatabases = new WeakSet();
 }
 
-export async function ensureSchema(db: D1Database): Promise<void> {
-  if (schemaReady) return;
+export async function ensureSchema(db: ArchiveDatabase): Promise<void> {
+  if (readyDatabases.has(db)) return;
   const version = await readSchemaVersion(db);
   for (let v = version; v < MIGRATIONS.length; v++) {
     const statements = await filterExistingColumns(db, MIGRATIONS[v]);
@@ -228,7 +229,7 @@ export async function ensureSchema(db: D1Database): Promise<void> {
       v = current - 1;
     }
   }
-  schemaReady = true;
+  readyDatabases.add(db);
 }
 
 /** Human description of the queryable tables, shown to the model by the SQL tool. */

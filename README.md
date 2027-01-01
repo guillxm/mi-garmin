@@ -52,11 +52,31 @@ No me pidas nunca la contraseña ACCESS_KEY ni la clave de Garmin en el chat.
 - **Si cambias `ACCESS_KEY`**, tendrás que volver a pegar la clave de Garmin y reconectar tu IA.
 - **Para borrar todo**: `/app`, Borrar todo. Después puedes eliminar el proyecto en Cloudflare.
 
-## Una instalación por persona
+## Instalación personal
 
 Las condiciones de la API personal de Garmin solo permiten usar la clave en herramientas que operas tú, para ti. No des tu dirección ni tu contraseña a otra persona: pásale este enlace para que instale la suya.
 
 La clave se guarda cifrada en tu base de datos. Cuando preguntas a una IA, los datos que lee pasan por esa IA. La API es de solo lectura: no cambia nada en Garmin ni envía entrenos al reloj.
+
+## Una dirección y una contraseña para un grupo privado
+
+El modo compartido usa la [API personal de Garmin](https://developer.garmin.com/gc-developer-program/personal/personal-faq/) y requiere una clave personal por cuenta. Cada persona añade la misma dirección `/mcp` a su IA. Al conectar, escribe la contraseña común y pega su clave de Garmin en el formulario. La API confirma el perfil y Mi Garmin vincula el conector con el archivo de esa persona. El correo es innecesario.
+
+Este modo guarda las claves cifradas en el Worker compartido. El administrador del Worker controla el entorno que las usa. Revisa las condiciones de la API Personal que aceptas en Garmin Connect antes de introducir una clave en una instalación administrada por otra persona. El modo personal de arriba permite que cada titular opere su propia instalación.
+
+### Desplegar el Worker compartido
+
+1. Con Node.js 22.19 o posterior, ejecuta `npm ci` y `npx wrangler deploy --config wrangler.shared.jsonc`. Esta configuración usa almacenamiento propio para las conexiones y un archivo SQLite por perfil.
+2. En **Settings → Variables and Secrets** del Worker, configura estos valores.
+
+   | Variable | Valor |
+   | --- | --- |
+   | `PUBLIC_URL` | Origen HTTPS del Worker compartido, sin `/mcp` |
+   | `ACCESS_KEY` | Contraseña común nueva. Usa al menos 20 caracteres aleatorios |
+   | `GARMIN_VAULT_SECRET` | Secreto independiente para cifrar las claves. Usa 32 bytes aleatorios codificados en base64url |
+
+3. Comparte `PUBLIC_URL/mcp` y la contraseña común. Cada persona crea su propia [clave personal en Garmin Connect](https://connect.garmin.com/app/settings/personalApiToken) y la introduce en el formulario de conexión.
+4. Si renuevas la clave, vuelve a conectar la IA. Mi Garmin recupera el archivo del mismo perfil. Para borrar tu archivo y retirar el acceso de tus conectores, abre `/app` y usa **Borrar mi archivo** con una clave vigente de tu perfil.
 
 ## Créditos
 
