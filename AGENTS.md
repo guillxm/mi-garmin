@@ -34,6 +34,6 @@ An MCP server for Garmin data on Cloudflare Workers. Read README.md first.
 ## Onboarding (this copy)
 
 * The Garmin key is asked for on the `/authorize` page the first time an AI connects (`connectGarmin` in `src/web/key.ts`).
-* `/app` is one small Spanish page to see the address, renew the key and erase everything. No scripts, every value escaped.
+* The Spanish `/app` shows the connector URL, renewal and erasure. Shared mode also has separate connection, synchronization and data pages. No scripts, every value escaped.
 * `garmin_setup` tells the AI the steps. It never accepts a key: keys and passwords must not travel through a chat.
 * In shared mode, every MCP authorization requires a valid Garmin Personal API key for the caller’s verified profile. Keep the OAuth grant secret independent of the key-encryption secret.

@@ -17,7 +17,8 @@ import { ACCOUNT_ID, identifyPersonalKey, isSharedPersonal, sharedConfigured } f
 import { serveView } from "../view/page";
 import { handleWeb } from "../web/app";
 import { connectGarmin } from "../web/key";
-import { consentPage, consentRetryPage, escapeHtml, garminKeyFields, landingPage, layout, messagePage, type SetupStatus } from "./pages";
+import { consentPage, consentRetryPage, landingPage, messagePage, type SetupStatus } from "./pages";
+import { sharedScreen } from "./shared-pages";
 
 export const SCOPE = "garmin:read";
 const OWNER = "owner";
@@ -131,6 +132,7 @@ async function authorize(request: Request, env: Env, exec: ExecutionContext): Pr
           metadata: { via: "Garmin Personal API" },
           props: { accountId: verified.accountId, grant, keyEpoch: await keyEpoch(env) },
         });
+        exec.waitUntil(account.startFirstSync(grant).catch(() => {}));
         approved.headers.set("Location", redirectTo);
         approved.headers.set("Referrer-Policy", "no-referrer");
         return new Response(null, { status: 302, headers: approved.headers });
@@ -187,16 +189,9 @@ async function sharedPages(request: Request, env: Env, ctx: ExecutionContext, ur
     await env.PERSONAL_ARCHIVES!.getByName(verified.accountId).erase();
     return html(messagePage("Archivo borrado", "Tu archivo y el acceso de tus conectores se han eliminado de este servidor."));
   }
-  if ((url.pathname === "/" || url.pathname === "/app") && request.method === "GET") {
-    return html(layout("Mi Garmin", `<h1>Conecta tu Garmin desde tu IA</h1>
-<p>Añade esta dirección como conector con OAuth.</p><code class="addr">${escapeHtml(url.origin)}/mcp</code>
-<p>Introduce tu clave personal de Garmin cuando tu IA abra el formulario.</p>
-<p>Para renovar la clave, vuelve a conectar la IA usando la nueva.</p>
-<details><summary>Borrar mi archivo</summary><p>Eliminaremos tu archivo de este servidor y cerrarás el acceso de tus conectores.</p>
-<form method="post" action="/app/borrar">
-${garminKeyFields}
-<label for="confirm">Escribe BORRAR para confirmar</label><input id="confirm" name="confirm" autocomplete="off" required>
-<div class="row"><button class="danger">Borrar mi archivo</button></div></form></details>`));
+  if (request.method === "GET") {
+    const page = sharedScreen(url.pathname, url.origin);
+    if (page) return html(page);
   }
   return new Response("Not found", { status: 404 });
 }

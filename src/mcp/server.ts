@@ -31,6 +31,9 @@ async function instructions(env: Env): Promise<string> {
     "For anything about the future or about cause, use the tool, never your own estimate: race_predictor (race times, training paces, FTP), load_forecast (form on race day, tapers), correlate (does X go with Y). race_calendar holds the athlete's target races: add one when they mention a race.",
     "Use list_activities to find activity ids, get_health_data / get_day_detail for Garmin's raw records, and query_archive for custom SQL over the archive.",
     "If a tool fails because the Garmin key expired or was rejected, call garmin_setup and guide the user. Never ask for the key or password in the chat.",
+    ...(env.SHARED_PERSONAL === "true" ? [
+      "When asked about syncing, call server_status and explain initial_sync (recent data) and backfill (older history) separately. Use the archive counts to say what is already available. If asked to sync recent data now, call sync_now.",
+    ] : []),
     "To show results visually, call show_view after the analysis tool: the matching preset with only the sections the user asked about, or custom blocks for anything else. Answer a single number in text without a card.",
     "The server computes every number. Quote and explain them; do not recompute. Missing data is null, never zero. This is training guidance from wearable data, not medical advice.",
   ].join("\n");

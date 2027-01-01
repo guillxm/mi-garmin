@@ -55,7 +55,7 @@ function handleStop(ctx: AppContext, err: unknown, what: string): void {
 }
 
 /** Make sure the archive holds `datasets` for every date in the range. */
-export async function ensureDaily(ctx: AppContext, datasets: ArchivedDataset[], start: string, end: string): Promise<SyncOutcome> {
+export async function ensureDaily(ctx: AppContext, datasets: ArchivedDataset[], start: string, end: string, options?: { retryFailed?: boolean }): Promise<SyncOutcome> {
   if (end > ctx.today) end = ctx.today;
   if (start > end) return { complete: true };
   const recentFrom = addDays(ctx.today, -(RECENT_DAYS - 1));
@@ -79,7 +79,13 @@ export async function ensureDaily(ctx: AppContext, datasets: ArchivedDataset[], 
         const result = await fetchRange(ctx.garmin(), spec, s, e);
         const statements: ArchiveStatement[] = [];
         for (const [ws, we] of result.fetched) for (const d of eachDate(ws, we)) statements.push(...dailyStatements(ctx.db, dataset, d, result.byDay.get(d), ctx.now));
-        for (const f of result.failed) for (const d of eachDate(f.start, f.end)) statements.push(...dailyStatements(ctx.db, dataset, d, undefined, ctx.now));
+        for (const f of result.failed) {
+          if (options?.retryFailed && f.status !== 404) {
+            complete = false;
+            continue;
+          }
+          for (const d of eachDate(f.start, f.end)) statements.push(...dailyStatements(ctx.db, dataset, d, undefined, ctx.now));
+        }
         await runBatched(ctx.db, statements);
       }
     } catch (err) {
@@ -265,6 +271,7 @@ interface BackfillState {
   /** Oldest date the activity list is archived back to. */
   activityCursor?: string;
   activityEmptyWindows: number;
+  activityEmptyDays?: number;
   activityDone: boolean;
 }
 
@@ -276,6 +283,8 @@ export interface CronReport {
 }
 
 const ACTIVITY_STEP_DAYS = 365;
+const SHARED_ACTIVITY_STEP_DAYS = 60;
+const SHARED_DAILY_STEP_DAYS = 7;
 const EMPTY_DAYS_TO_STOP = 180;
 const EMPTY_WINDOWS_TO_STOP = 2;
 
@@ -302,34 +311,41 @@ export async function runCron(ctx: AppContext): Promise<CronReport> {
     const floor = ctx.env.BACKFILL_FROM && isIsoDate(ctx.env.BACKFILL_FROM) ? ctx.env.BACKFILL_FROM : OLDEST_DATE;
     const state = (await getMeta<BackfillState>(ctx.db, "backfill")) ?? { dailyEmptyDays: 0, dailyDone: false, activityEmptyWindows: 0, activityDone: false };
 
-    // Activity list first: training load and records depend on it. A year per step.
+    // Shorter steps leave shared accounts room to advance the cursor within the free request budget.
+    const shared = ctx.env.SHARED_PERSONAL === "true";
+    const activityStep = shared ? SHARED_ACTIVITY_STEP_DAYS : ACTIVITY_STEP_DAYS;
     while (!state.activityDone && ctx.budget.remaining >= 3) {
       const end = state.activityCursor ? addDays(state.activityCursor, -1) : ctx.today;
       if (end < floor) {
         state.activityDone = true;
+        await setMeta(ctx.db, "backfill", state);
         break;
       }
-      const start = addDays(end, -(ACTIVITY_STEP_DAYS - 1)) < floor ? floor : addDays(end, -(ACTIVITY_STEP_DAYS - 1));
+      const windowStart = addDays(end, -(activityStep - 1));
+      const start = windowStart < floor ? floor : windowStart;
       const outcome = await ensureActivities(ctx, start, end);
       if (!outcome.complete) break;
       const { found } = (await ctx.db
         .prepare(`SELECT COUNT(*) AS found FROM activities WHERE date BETWEEN ? AND ?`)
         .bind(start, end)
         .first<{ found: number }>()) ?? { found: 0 };
+      state.activityEmptyDays = found ? 0 : (state.activityEmptyDays ?? state.activityEmptyWindows * ACTIVITY_STEP_DAYS) + daysBetween(start, end) + 1;
       state.activityEmptyWindows = found ? 0 : state.activityEmptyWindows + 1;
       state.activityCursor = start;
-      if (state.activityEmptyWindows >= EMPTY_WINDOWS_TO_STOP) state.activityDone = true;
+      if (state.activityEmptyDays >= EMPTY_WINDOWS_TO_STOP * ACTIVITY_STEP_DAYS) state.activityDone = true;
       await setMeta(ctx.db, "backfill", state);
       report.steps.push(`archived activities back to ${start}`);
+      if (shared) break;
     }
 
     // Daily datasets: one window per dataset per step, oldest edge moving back.
-    const stepDays = ctx.limits.windowDays;
+    const stepDays = shared ? SHARED_DAILY_STEP_DAYS : ctx.limits.windowDays;
     const perStep = ARCHIVED_DATASETS.reduce((n, d) => n + Math.ceil(stepDays / Math.min(stepDays, RANGE_DATASETS[d].maxDays)), 0);
     while (!state.dailyDone && ctx.budget.remaining >= perStep + 1) {
       const end = state.dailyCursor ? addDays(state.dailyCursor, -1) : ctx.today;
       if (end < floor) {
         state.dailyDone = true;
+        await setMeta(ctx.db, "backfill", state);
         break;
       }
       const start = addDays(end, -(stepDays - 1)) < floor ? floor : addDays(end, -(stepDays - 1));

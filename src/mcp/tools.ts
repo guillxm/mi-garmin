@@ -6,6 +6,7 @@ import { ARCHIVED_DATASETS, exerciseSets, type ArchivedDataset } from "../archiv
 import { SCHEMA_GUIDE } from "../archive/schema";
 import { runReadOnly } from "../archive/sql";
 import { getMeta, readActivities, readActivity, readDaily, type ActivityRow } from "../archive/store";
+import { firstSyncState } from "../shared/first-sync";
 import { backfillState, ensureActivities, ensureDaily, FIT_ANALYSIS_VERSION, FIT_PENDING, importFit } from "../archive/sync";
 import { loadChart, loadReport, loadWarmupStart } from "../analysis/load";
 import { briefing } from "../analysis/readiness";
@@ -789,7 +790,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
     "server_status",
     {
       title: "Server status",
-      description: "Health check and archive coverage: configuration, Garmin key and token, key expiry, what the archive holds per dataset, backfill progress, the last background run. Use when data looks missing or a tool fails.",
+      description: "Health check and archive coverage: configuration, Garmin key and token, key expiry, what the archive holds per dataset, the first import of recent data, historical backfill and the last background run. Use when asked how syncing is going, when data looks missing, or when a tool fails.",
       inputSchema: { check_garmin: z.boolean().default(true).describe("Make one live call to Garmin to verify the key") },
       annotations: READ,
     },
@@ -798,7 +799,7 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
       const checks: Array<{ check: string; ok: boolean; detail: string }> = [];
       checks.push({ check: "Garmin key", ok: Boolean(env.GARMIN_API_KEY?.trim()), detail: env.GARMIN_API_KEY?.trim() ? "set" : "missing: call garmin_setup for the steps" });
       const accessOk = (env.ACCESS_KEY?.trim().length ?? 0) >= MIN_ACCESS_KEY_LENGTH;
-      checks.push({ check: "ACCESS_KEY secret", ok: accessOk, detail: accessOk ? "set" : `missing or shorter than ${MIN_ACCESS_KEY_LENGTH} characters` });
+      if (env.SHARED_PERSONAL !== "true") checks.push({ check: "ACCESS_KEY secret", ok: accessOk, detail: accessOk ? "set" : `missing or shorter than ${MIN_ACCESS_KEY_LENGTH} characters` });
       const expiry = keyExpiry(env, ctx.today);
       checks.push({
         check: "Key expiry",
@@ -831,7 +832,20 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
         )
         .first();
       const vo2 = await ctx.db.prepare(`SELECT COUNT(*) AS n FROM activities WHERE fit_vo2max IS NOT NULL`).first<{ n: number }>();
-      const [backfill, lastCron, backoff] = await Promise.all([backfillState(ctx.db), getMeta(ctx.db, "last_cron"), getMeta<number>(ctx.db, "backoff_until")]);
+      const shared = env.SHARED_PERSONAL === "true";
+      const [backfill, lastCron, backoff, initial] = await Promise.all([
+        backfillState(ctx.db), getMeta(ctx.db, "last_cron"), getMeta<number>(ctx.db, "backoff_until"),
+        shared ? firstSyncState(ctx.db) : null,
+      ]);
+      const initialStatus = initial?.status ?? "pending";
+      const historicalStatus = backfill?.dailyDone && backfill.activityDone ? "ready" : lastCron || backfill ? "in_progress" : "pending";
+      const initialMessage = {
+        pending: "La primera sincronización empieza al conectar.",
+        running: "Importando los últimos siete días.",
+        ready: "Primera sincronización completada. Los datos recientes que Garmin haya entregado están disponibles.",
+        retrying: "La primera sincronización está incompleta. Se reintentará en segundo plano.",
+        reconnect: "Garmin rechazó el acceso durante la sincronización. Vuelve a conectar con una clave vigente.",
+      }[initialStatus];
       return {
         data: {
           version: SERVER_VERSION,
@@ -841,7 +855,10 @@ export function registerTools(server: McpServer, deps: ToolDeps): void {
           checks,
           fit_analysis_version: FIT_ANALYSIS_VERSION,
           archive: { daily: coverage.results, activities: acts, fit_files_with_hidden_vo2max: vo2?.n ?? 0 },
-          backfill: backfill ?? "not started (runs every 10 minutes)",
+          ...(shared ? {
+            initial_sync: { ...initial, status: initialStatus, message: initialMessage },
+            backfill: { ...backfill, status: historicalStatus, interval_minutes: 10 },
+          } : { backfill: backfill ?? "not started (runs every 10 minutes)" }),
           last_background_run: lastCron ?? "none yet",
           rate_limited_until: backoff && backoff > ctx.now ? new Date(backoff).toISOString() : undefined,
         },
