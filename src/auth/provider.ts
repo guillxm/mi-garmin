@@ -8,13 +8,12 @@
  *  - `Authorization: Bearer <ACCESS_KEY>` for clients that send headers
  *    (Claude Code, Cursor, VS Code, Codex, Gemini CLI, mcp-remote).
  *
- * In shared personal mode, an invitation allows account enrollment. Garmin confirms the account.
+ * In shared personal mode, the Garmin Personal API key verifies the account.
  */
 import { AuthorizationError, CimdFetchError, OAuthProvider, type OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import { MIN_ACCESS_KEY_LENGTH, SERVER_VERSION, type Env } from "../env";
 import { handleMcp } from "../mcp/server";
 import { ACCOUNT_ID, identifyPersonalKey, isSharedPersonal, sharedConfigured } from "../shared/identity";
-import { acceptInvite, hasInvite, INVITE_PATH } from "../shared/invite";
 import { serveView } from "../view/page";
 import { handleWeb } from "../web/app";
 import { connectGarmin } from "../web/key";
@@ -124,10 +123,7 @@ async function authorize(request: Request, env: Env, exec: ExecutionContext): Pr
         }
         const approved = await oauth.approveConsent(request, handle, { scope: [SCOPE] });
         const account = env.PERSONAL_ARCHIVES!.getByName(verified.accountId);
-        const grant = await account.connectGarminKey(verified.key, await hasInvite(request, env), verified.expires, verified.timeZone);
-        if (!grant) {
-          return html(messagePage("Necesitas una invitación", "Abre el enlace privado de invitación en este navegador y vuelve a iniciar la conexión desde tu IA."), 403, approved.headers);
-        }
+        const grant = await account.connectGarminKey(verified.key, verified.expires, verified.timeZone);
         const { redirectTo } = await oauth.completeAuthorization({
           request: approved.request,
           userId: `personal-${verified.accountId}`,
@@ -179,7 +175,6 @@ async function sharedPages(request: Request, env: Env, ctx: ExecutionContext, ur
   }
   if (!ready) return html(messagePage("Servidor pendiente de configurar", "El administrador debe configurar el acceso al servidor compartido."), 503);
   if (url.pathname === "/authorize") return authorize(request, env, ctx);
-  if (url.pathname.startsWith(INVITE_PATH)) return acceptInvite(request, env, url.pathname);
   if (url.pathname === "/app/borrar") {
     if (request.method !== "POST" || request.headers.get("Origin") !== url.origin) return new Response("Petición no permitida", { status: 403 });
     const form = await request.formData();
@@ -195,8 +190,7 @@ async function sharedPages(request: Request, env: Env, ctx: ExecutionContext, ur
   if ((url.pathname === "/" || url.pathname === "/app") && request.method === "GET") {
     return html(layout("Mi Garmin", `<h1>Conecta tu Garmin desde tu IA</h1>
 <p>Añade esta dirección como conector con OAuth.</p><code class="addr">${escapeHtml(url.origin)}/mcp</code>
-${await hasInvite(request, env) ? '<p class="box" role="status">Invitación activa en este navegador.</p>' : ''}
-<p>Introduce tu clave personal de Garmin cuando tu IA abra el formulario. Si vas a conectar este perfil por primera vez, abre antes el enlace privado de invitación en el mismo navegador.</p>
+<p>Introduce tu clave personal de Garmin cuando tu IA abra el formulario.</p>
 <p>Para renovar la clave, vuelve a conectar la IA usando la nueva.</p>
 <details><summary>Borrar mi archivo</summary><p>Eliminaremos tu archivo de este servidor y cerrarás el acceso de tus conectores.</p>
 <form method="post" action="/app/borrar">

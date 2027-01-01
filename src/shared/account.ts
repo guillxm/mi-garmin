@@ -48,18 +48,16 @@ export class PersonalArchive extends DurableObject<Env> {
     };
   }
 
-  async connectGarminKey(key: string, invited: boolean, expires?: string, timeZone?: string): Promise<string | null> {
+  async connectGarminKey(key: string, expires?: string, timeZone?: string): Promise<string> {
     const env = await this.accountEnv(this.archive);
     const statement = await garminKeyStatement(env, key, { expires, timeZone });
     const grant = this.ctx.storage.transactionSync(() => {
-      const existing = this.grant();
-      if (!existing && !invited) return null;
-      const current = existing ?? crypto.randomUUID();
+      const current = this.grant() ?? crypto.randomUUID();
       this.sql.exec("INSERT OR IGNORE INTO personal_connection VALUES (1, ?)", current);
       this.archive.executeBatch([statement]);
       return current;
     });
-    if (grant && await this.ctx.storage.getAlarm() === null) await this.ctx.storage.setAlarm(Date.now() + 1000);
+    if (await this.ctx.storage.getAlarm() === null) await this.ctx.storage.setAlarm(Date.now() + 1000);
     return grant;
   }
 

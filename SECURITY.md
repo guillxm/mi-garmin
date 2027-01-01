@@ -27,10 +27,10 @@ The default deployment is a single-user server that each person deploys to their
 
 ## Shared Personal API deployment
 
-* A private invitation enrolls new profiles. It sets a signed, short-lived, browser cookie. Only a client grant linked to the profile authenticated by a fresh Garmin key exchange can access data. Email addresses and request parameters cannot select another user’s archive.
+* Users enroll by providing a valid Garmin Personal API key through a browser-bound OAuth consent form. Client grants are bound to the profile verified by Garmin. Email addresses and request parameters cannot select another user’s archive.
 * The server hashes the stable profile identifier returned by Garmin to select a separate SQLite Durable Object. Key renewal for that profile reuses its archive. Erasing the archive also invalidates its grants. Private standalone view links are disabled in this deployment.
-* Keys are encrypted with an individual key derived from `GARMIN_VAULT_SECRET` and the archive identity. Short-lived Garmin bearer tokens stay in memory. Keep request URL logging disabled to protect the invitation link. The Worker administrator controls the code that uses the decrypted keys.
-* Rotating `GARMIN_INVITE_SECRET` retires the previous invitation link and its cookies. Rotating `ACCESS_KEY` retires existing client grants. If `GARMIN_VAULT_SECRET` changes, each user supplies their Garmin key again to restore access to their own archive.
+* Keys are encrypted with an individual key derived from `GARMIN_VAULT_SECRET` and the archive identity. Short-lived Garmin bearer tokens stay in memory. Keep request logging disabled. The Worker administrator controls the code that uses the decrypted keys.
+* Rotating `ACCESS_KEY` retires existing client grants. If `GARMIN_VAULT_SECRET` changes, each user supplies their Garmin key again to restore access to their own archive.
 
 ## Choosing an access key
 
