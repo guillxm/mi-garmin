@@ -134,7 +134,9 @@ async function authorize(request: Request, env: Env, exec: ExecutionContext): Pr
     return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, POST" } });
   } catch (err) {
     if (err instanceof AuthorizationError && err.redirectTo) return Response.redirect(err.redirectTo, 302);
-    if (err instanceof AuthorizationError) return html(messagePage("No se puede conectar", `${err.description} Empieza otra vez desde tu app.`), 400);
+    if (err instanceof AuthorizationError) return html(/authorization (was not|belongs|expired)/.test(err.description)
+          ? messagePage("La conexión ha caducado", "Esta página dura 10 minutos y solo sirve una vez. Ciérrala y vuelve a pulsar conectar en tu IA. Si ya habías pegado la clave de Garmin, está guardada y solo te pedirá la contraseña.")
+          : messagePage("No se puede conectar", `${err.description} Empieza otra vez desde tu app.`), 400);
     if (err instanceof CimdFetchError) return html(messagePage("No se puede conectar", "No se ha podido verificar esta app."), 400);
     throw err;
   }

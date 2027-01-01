@@ -86,7 +86,7 @@ ${error ? `<div class="box err">${escapeHtml(error)}</div>` : ""}
 <input type="text" name="username" value="mi-garmin" autocomplete="username" hidden>
 <label for="key">Contraseña de acceso</label>
 <input id="key" type="password" name="access_key" autocomplete="current-password" required autofocus placeholder="La que pusiste al instalarlo">
-${needsKey ? garminKeyFields : ""}
+${needsKey ? `<p><small>Esta página dura 10 minutos. Si crear la clave te lleva más, vuelve a pulsar conectar en tu IA con la clave ya copiada.</small></p>${garminKeyFields}` : ""}
 <div class="row"><button type="submit" name="decision" value="deny" formnovalidate>No permitir</button><button class="primary" type="submit" name="decision" value="approve">Permitir</button></div>
 </form>`,
   );

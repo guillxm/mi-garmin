@@ -144,6 +144,10 @@ describe("alta al conectar la IA", () => {
     expect(ok.status).toBe(302);
     expect(ok.headers.get("Location")).toContain(`${redirect}?`);
     expect((await resolveEnv(fresh)).GARMIN_API_KEY).toBe(GOOD);
+    // Página ya usada o caducada: aviso claro, en español.
+    const stale = await send({ access_key: ACCESS_KEY, garmin_key: GOOD });
+    expect(stale.status).toBe(400);
+    expect(await stale.text()).toContain("La conexión ha caducado");
     // La segunda IA ya solo pide la contraseña.
     expect((await open()).html).not.toContain('name="garmin_key"');
   });
