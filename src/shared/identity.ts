@@ -39,10 +39,16 @@ export interface PersonalKey {
   timeZone?: string;
 }
 
+interface PersonalKeyError {
+  message: string;
+  status: 400 | 429 | 503;
+  retryAfter?: number;
+}
+
 /** Garmin determines the identity during a fresh exchange and an authenticated profile-owned read. */
-export async function identifyPersonalKey(request: Request, env: Env, form: FormData): Promise<PersonalKey | string> {
+export async function identifyPersonalKey(request: Request, env: Env, form: FormData): Promise<PersonalKey | PersonalKeyError> {
   const key = String(form.get("garmin_key") ?? "").trim();
-  if (!key || key.length > 4096 || /\s/.test(key)) return "Pega tu clave personal de Garmin completa.";
+  if (!key || key.length > 4096 || /\s/.test(key)) return { status: 400, message: "Pega tu clave personal de Garmin completa." };
   const configured = env.TIMEZONE?.trim();
   const detected = (request.cf as { timezone?: string } | undefined)?.timezone;
   const timeZone = configured && isValidTimeZone(configured) ? configured : detected && isValidTimeZone(detected) ? detected : undefined;
@@ -57,18 +63,20 @@ export async function identifyPersonalKey(request: Request, env: Env, form: Form
     const profileId = summary?.userProfileId;
     const profile = typeof profileId === "number" && Number.isSafeInteger(profileId) ? String(profileId) : profileId;
     if (typeof profile !== "string" || !/^[1-9]\d{0,19}$/.test(profile)) {
-      return "Garmin ha aceptado la clave, pero no ha devuelto un perfil verificable. Revisa la cuenta en Garmin Connect y vuelve a intentarlo.";
+      return { status: 503, message: "Garmin ha aceptado la clave, pero no ha devuelto un perfil verificable. Vuelve a intentarlo en unos minutos." };
     }
     const digest = await crypto.subtle.digest("SHA-256", encoder.encode(`mi-garmin:personal-profile:${profile}`));
     const days = Number(form.get("days"));
     const expires = [30, 90, 180, 365].includes(days) ? addDays(today, days) : undefined;
     return { key, accountId: hex(digest), expires, timeZone };
   } catch (error) {
-    if (error instanceof GarminAuthError) return "Garmin no reconoce esa clave personal. Revísala o crea una nueva.";
-    if (error instanceof GarminRateLimitError) return "Garmin pide esperar. Prueba en unos minutos.";
+    if (error instanceof GarminAuthError) return { status: 400, message: "Garmin no reconoce esa clave personal. Revísala o crea una nueva." };
+    if (error instanceof GarminRateLimitError) {
+      return { status: 429, message: "Garmin está limitando las peticiones. Espera antes de volver a intentarlo.", retryAfter: error.retryAfterSeconds };
+    }
     const detail = error instanceof GarminError
       ? error.status ? `respuesta HTTP ${error.status}` : "sin respuesta HTTP"
       : "respuesta inesperada";
-    return `No se ha podido ${stage} en Garmin (${detail}). Prueba de nuevo en un momento.`;
+    return { status: 503, message: `No se ha podido ${stage} en Garmin (${detail}). Prueba con la misma clave en unos minutos.` };
   }
 }

@@ -117,7 +117,10 @@ async function authorize(request: Request, env: Env, exec: ExecutionContext): Pr
       }
       if (shared) {
         const verified = await identifyPersonalKey(request, env, form);
-        if (typeof verified === "string") return html(consentRetryPage(form, handle, true, verified, true), 400);
+        if ("message" in verified) {
+          const headers = verified.retryAfter ? new Headers({ "Retry-After": String(verified.retryAfter) }) : undefined;
+          return html(consentRetryPage(form, handle, true, verified.message, true), verified.status, headers);
+        }
         const approved = await oauth.approveConsent(request, handle, { scope: [SCOPE] });
         const account = env.PERSONAL_ARCHIVES!.getByName(verified.accountId);
         const grant = await account.connectGarminKey(verified.key, verified.expires, verified.timeZone);
@@ -176,7 +179,10 @@ async function sharedPages(request: Request, env: Env, ctx: ExecutionContext, ur
       return html(messagePage("Acceso rechazado", "Revisa la contraseña común."), 401);
     }
     const verified = await identifyPersonalKey(request, env, form);
-    if (typeof verified === "string") return html(messagePage("No se ha verificado la cuenta", verified), 400);
+    if ("message" in verified) {
+      const headers = verified.retryAfter ? new Headers({ "Retry-After": String(verified.retryAfter) }) : undefined;
+      return html(messagePage("No se ha verificado la cuenta", verified.message), verified.status, headers);
+    }
     await env.PERSONAL_ARCHIVES!.getByName(verified.accountId).erase();
     return html(messagePage("Archivo borrado", "Tu archivo y el acceso de tus conectores se han eliminado de este servidor."));
   }

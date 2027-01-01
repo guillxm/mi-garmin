@@ -17,18 +17,31 @@ const users = new Map([
   ["personal-key-iris-renewed", { id: 33, sleep: 25100 }],
   ["personal-key-pau", { id: 22, sleep: 27200 }],
   ["personal-key-no-profile", { id: null, sleep: 26300 }],
+  ["personal-key-retry", { id: 44, sleep: 26500 }],
+  ["personal-key-timeout", { id: 55, sleep: 26500 }],
 ]);
 
 const b64 = (value: string) => btoa(value).replace(/=+$/, "").replace(/\//g, "_").replace(/\+/g, "-");
 
+let retryExchanges: number;
+let timeoutExchanges: number;
+
 beforeEach(() => {
+  retryExchanges = 0;
+  timeoutExchanges = 0;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     if (url.hostname !== "garmin.mock") return realFetch(input, init);
     expect(init?.redirect).toBe("manual");
     const auth = new Headers(init?.headers).get("Authorization") ?? "";
     if (url.pathname === TOKEN_PATH) {
-      const account = users.get(auth.slice("ApiKey ".length));
+      const key = auth.slice("ApiKey ".length);
+      if (key === "personal-key-retry" && ++retryExchanges === 1) return new Response(null, { status: 504 });
+      if (key === "personal-key-timeout") {
+        timeoutExchanges++;
+        return new Response(null, { status: 504 });
+      }
+      const account = users.get(key);
       if (!account) return new Response("Invalid test API key", { status: 401 });
       const payload = JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 * 24, profile: account.id });
       return new Response(`mock.${b64(payload)}.mock`);
@@ -125,11 +138,23 @@ describe("shared Garmin Personal API", () => {
     expect((await flow.approve("personal-key-anna", "wrong-shared-password")).status).toBe(401);
     expect((await flow.approve("personal-key-anna", accessKey, "https://elsewhere.example")).status).toBe(403);
     const missingIdentity = await flow.approve("personal-key-no-profile");
-    expect(missingIdentity.status).toBe(400);
+    expect(missingIdentity.status).toBe(503);
     expect(await missingIdentity.text()).toContain("perfil verificable");
     const bad = await flow.approve("invalid-personal-key");
     expect(bad.status).toBe(400);
     expect(await bad.text()).not.toContain("invalid-personal-key");
+  });
+
+  it("retries a Garmin gateway timeout once and reports a continued outage as an upstream failure", async () => {
+    const token = await link("personal-key-retry");
+    expect(retryExchanges).toBe(2);
+    expect((await mcp(token, "tools/list")).status).toBe(200);
+
+    const flow = await openConnector();
+    const timeout = await flow.approve("personal-key-timeout");
+    expect(timeoutExchanges).toBe(2);
+    expect(timeout.status).toBe(503);
+    expect(await timeout.text()).toContain("respuesta HTTP 504");
   });
 
   it("keeps live Garmin calls and SQLite data isolated even when the submitted email is the same", async () => {

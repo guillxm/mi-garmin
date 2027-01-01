@@ -141,7 +141,7 @@ export class GarminClient {
     return this.inflight;
   }
 
-  private async exchange(key: string): Promise<CachedToken> {
+  private async exchange(key: string, retry = true): Promise<CachedToken> {
     this.budget.take();
     let res: Response;
     try {
@@ -156,6 +156,11 @@ export class GarminClient {
       throw new GarminError(`Could not reach Garmin's token service: ${errorText(err)}`, 0, TOKEN_PATH);
     }
     if (res.status === 429) throw new GarminRateLimitError(TOKEN_PATH, retryAfter(res));
+    if (retry && this.budget.remaining > 1 && [502, 503, 504].includes(res.status) && !res.headers.has("Retry-After")) {
+      await res.body?.cancel();
+      await new Promise((resolve) => setTimeout(resolve, 750));
+      return this.exchange(key, false);
+    }
     if (!res.ok) {
       const body = await safeText(res, Boolean(this.kv));
       if (res.status === 400 || res.status === 401 || res.status === 403) {
