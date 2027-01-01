@@ -6,7 +6,6 @@ import type { Env } from "../env";
 import { handleMcp } from "../mcp/server";
 import { garminKeyStatement, resolveEnv } from "../web/key";
 import { SqliteArchive } from "./database";
-import { firstSyncState, syncFirstWeek } from "./first-sync";
 import { archiveSecret } from "./identity";
 
 const SYNC_INTERVAL = 10 * 60_000;
@@ -20,7 +19,6 @@ const unauthorized = () => new Response("Vuelve a conectar tu cuenta de Garmin."
 export class PersonalArchive extends DurableObject<Env> {
   private readonly archive = new SqliteArchive(this.ctx.storage);
   private readonly sql = this.ctx.storage.sql;
-  private firstSync?: { grant: string; task: Promise<void> };
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -59,7 +57,7 @@ export class PersonalArchive extends DurableObject<Env> {
       this.archive.executeBatch([statement]);
       return current;
     });
-    if (await this.ctx.storage.getAlarm() === null) await this.ctx.storage.setAlarm(Date.now());
+    if (await this.ctx.storage.getAlarm() === null) await this.ctx.storage.setAlarm(Date.now() + 1000);
     return grant;
   }
 
@@ -81,26 +79,6 @@ export class PersonalArchive extends DurableObject<Env> {
     return resolveEnv(await this.accountEnv(db));
   }
 
-  async startFirstSync(grant: string): Promise<void> {
-    if (grant !== this.grant()) return;
-    if (grant === this.firstSync?.grant) return this.firstSync.task;
-    const task = this.importFirstWeek(grant);
-    this.firstSync = { grant, task };
-    try {
-      await task;
-    } catch (error) {
-      if (grant === this.grant()) throw error;
-    } finally {
-      if (this.firstSync?.task === task) this.firstSync = undefined;
-    }
-  }
-
-  private async importFirstWeek(grant: string): Promise<void> {
-    const env = await this.authenticatedEnv(grant);
-    if (!env.GARMIN_API_KEY || (await firstSyncState(env.DB))?.status === "ready") return;
-    await syncFirstWeek(await createContext(env, { mode: "cron" }));
-  }
-
   async mcp(request: Request, grant: string): Promise<Response> {
     if (grant !== this.grant()) return unauthorized();
     const env = await this.authenticatedEnv(grant);
@@ -113,9 +91,7 @@ export class PersonalArchive extends DurableObject<Env> {
     if (!grant) return;
     try {
       const env = await this.authenticatedEnv(grant);
-      if (!env.GARMIN_API_KEY || grant !== this.grant()) return;
-      if ((await firstSyncState(env.DB))?.status === "ready") await runCron(await createContext(env, { mode: "cron" }));
-      else await this.startFirstSync(grant);
+      if (env.GARMIN_API_KEY && grant === this.grant()) await runCron(await createContext(env, { mode: "cron" }));
     } catch (error) {
       // Erasure can invalidate a previously scheduled alarm while it fetches data.
       if (grant === this.grant()) throw error;

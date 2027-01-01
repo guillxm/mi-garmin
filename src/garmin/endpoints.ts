@@ -189,7 +189,7 @@ export interface RangeResult {
   /** Every window that answered, so callers can mark whole windows as fetched. */
   fetched: Array<[string, string]>;
   /** Windows Garmin refused even at one day. */
-  failed: Array<{ start: string; end: string; error: string; status: number }>;
+  failed: Array<{ start: string; end: string; error: string }>;
 }
 
 /**
@@ -222,7 +222,7 @@ export async function fetchRange(
         continue;
       }
       if (err instanceof GarminError && (err.status === 400 || err.status === 404 || err.status === 500)) {
-        result.failed.push({ start: s, end: e, error: err.message, status: err.status });
+        result.failed.push({ start: s, end: e, error: err.message });
         continue;
       }
       throw err;

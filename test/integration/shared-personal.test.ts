@@ -1,9 +1,9 @@
-import { createExecutionContext, runDurableObjectAlarm, waitOnExecutionContext } from "cloudflare:test";
+import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../../src/index";
 import { TOKEN_PATH } from "../../src/garmin/client";
-import { addDays, todayIn } from "../../src/util/dates";
+import { todayIn } from "../../src/util/dates";
 
 const ORIGIN = "https://shared.example.workers.dev";
 const REDIRECT = "https://example.com/ai/callback";
@@ -18,7 +18,6 @@ const users = new Map([
   ["personal-key-pau", { id: 22, sleep: 27200 }],
   ["personal-key-no-profile", { id: null, sleep: 26300 }],
   ["personal-key-retry", { id: 44, sleep: 26500 }],
-  ["personal-key-first-sync", { id: 66, sleep: 28300 }],
   ["personal-key-timeout", { id: 55, sleep: 26500 }],
 ]);
 
@@ -26,12 +25,10 @@ const b64 = (value: string) => btoa(value).replace(/=+$/, "").replace(/\//g, "_"
 
 let retryExchanges: number;
 let timeoutExchanges: number;
-let sleepUnavailable: boolean;
 
 beforeEach(() => {
   retryExchanges = 0;
   timeoutExchanges = 0;
-  sleepUnavailable = false;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     if (url.hostname !== "garmin.mock") return realFetch(input, init);
@@ -56,20 +53,6 @@ beforeEach(() => {
     if (!account) return new Response(null, { status: 401 });
     if (url.pathname === "/usersummary-service/usersummary/daily") return Response.json({ userProfileId: account.id });
     if (url.pathname === "/sleep-service/sleep/dailySleep") return Response.json({ dailySleepDTO: { sleepTimeSeconds: account.sleep } });
-    if (url.pathname === "/usersummary-service/v2/dailysummaries") {
-      return Response.json({ data: [{ calendarDate: date, heartRate: { restingValue: 52 } }] });
-    }
-    if (url.pathname === "/sleep-service/sleep/dailySleepSummariesByDate") {
-      if (sleepUnavailable && account.id === 66) return new Response(null, { status: 503 });
-      return Response.json([{ calendarDate: date, sleepTimeSeconds: account.sleep }]);
-    }
-    if (url.pathname.startsWith("/hrv-service/hrv/daily/")) {
-      return Response.json({ hrvSummaries: [{ calendarDate: date, lastNightAvg: 54 }] });
-    }
-    if (url.pathname === "/activitylist-service/activities/search/activities") {
-      const current = url.searchParams.get("endDate") === date;
-      return Response.json(current ? [{ activityId: account.id, startTimeLocal: `${date} 08:00:00`, duration: 1800 }] : []);
-    }
     return new Response(null, { status: 404 });
   });
 });
@@ -162,17 +145,11 @@ describe("shared Garmin Personal API", () => {
     expect(await bad.text()).not.toContain("invalid-personal-key");
     const token = await flow.token(await flow.approve("personal-key-anna"));
     expect((await mcp(token, "tools/list")).status).toBe(200);
-    const status = await tool(token, "server_status", { check_garmin: false });
-    expect(status).toMatchObject({
-      initial_sync: { status: "ready", from: addDays(date, -6), to: date },
-      archive: { activities: { total: 1 }, daily: expect.arrayContaining([expect.objectContaining({ dataset: "sleep", days_with_data: 1 })]) },
-      backfill: { interval_minutes: 10 },
-    });
   });
 
   it("retries a Garmin gateway timeout once and reports a continued outage as an upstream failure", async () => {
     const token = await link("personal-key-retry");
-    expect(retryExchanges).toBeGreaterThanOrEqual(2);
+    expect(retryExchanges).toBe(2);
     expect((await mcp(token, "tools/list")).status).toBe(200);
 
     const flow = await openConnector();
@@ -180,35 +157,6 @@ describe("shared Garmin Personal API", () => {
     expect(timeoutExchanges).toBe(2);
     expect(timeout.status).toBe(503);
     expect(await timeout.text()).toContain("respuesta HTTP 504");
-  });
-
-  it("retries an interrupted initial import from the account alarm", async () => {
-    sleepUnavailable = true;
-    const token = await link("personal-key-first-sync");
-    expect(await tool(token, "server_status", { check_garmin: false })).toMatchObject({ initial_sync: { status: "retrying" } });
-
-    sleepUnavailable = false;
-    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("mi-garmin:personal-profile:66"));
-    const accountId = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-    expect(await runDurableObjectAlarm(env.PERSONAL_ARCHIVES!.getByName(accountId))).toBe(true);
-    expect(await tool(token, "server_status", { check_garmin: false })).toMatchObject({
-      initial_sync: { status: "ready" },
-      archive: { daily: expect.arrayContaining([expect.objectContaining({ dataset: "sleep" })]) },
-    });
-  });
-
-  it("offers separate pages for setup, sync and data without exposing account state", async () => {
-    for (const [path, title] of [
-      ["/app", "Tu Garmin, en conversación"],
-      ["/app/conectar", "Conecta tu Garmin"],
-      ["/app/sincronizacion", "Tu primera sincronización"],
-      ["/app/datos", "Controla tus datos"],
-    ]) {
-      const response = await call(path);
-      expect(response.status).toBe(200);
-      expect(response.headers.get("Cache-Control")).toBe("no-store");
-      expect(await response.text()).toContain(title);
-    }
   });
 
   it("keeps live Garmin calls and SQLite data isolated even when the submitted email is the same", async () => {

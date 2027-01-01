@@ -76,8 +76,7 @@ Este modo guarda las claves cifradas en el Worker compartido. El administrador d
    | `GARMIN_VAULT_SECRET` | Secreto independiente para cifrar las claves. Usa 32 bytes aleatorios codificados en base64url |
 
 3. Comparte la dirección `PUBLIC_URL/mcp`. Quien tenga la dirección puede conectar su propio perfil con su [clave personal de Garmin Connect](https://connect.garmin.com/app/settings/personalApiToken).
-4. Al autorizar el conector, Mi Garmin empieza a importar las actividades, el sueño, los resúmenes diarios y la VFC de los últimos siete días. El historial y los detalles de las actividades se completan en segundo plano. Puedes pedirle a tu IA que compruebe el estado de cada fase.
-5. Si renuevas la clave, vuelve a conectar la IA. Mi Garmin recupera el archivo del mismo perfil. Para borrar tu archivo y retirar el acceso de tus conectores, abre **Mis datos** en `/app/datos` y usa **Borrar mi archivo** con una clave vigente de tu perfil.
+4. Si renuevas la clave, vuelve a conectar la IA. Mi Garmin recupera el archivo del mismo perfil. Para borrar tu archivo y retirar el acceso de tus conectores, abre `/app` y usa **Borrar mi archivo** con una clave vigente de tu perfil.
 
 ## Créditos
 
