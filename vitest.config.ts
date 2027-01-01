@@ -8,6 +8,7 @@ export default defineConfig({
       miniflare: {
         durableObjects: { PERSONAL_ARCHIVES: { className: "PersonalArchive", useSQLite: true } },
         bindings: {
+          GARMIN_INVITE_SECRET: "test-invite-secret-0123456789-abcdefghijk-lmnop",
           GARMIN_VAULT_SECRET: "test-vault-secret-0123456789-abcdefghijk-lmnopq",
           GARMIN_API_KEY: "test-garmin-key",
           ACCESS_KEY: "test-access-key-0123456789",

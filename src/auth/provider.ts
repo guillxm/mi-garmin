@@ -8,12 +8,13 @@
  *  - `Authorization: Bearer <ACCESS_KEY>` for clients that send headers
  *    (Claude Code, Cursor, VS Code, Codex, Gemini CLI, mcp-remote).
  *
- * In shared personal mode, the password grants access to the consent form. Garmin confirms the account.
+ * In shared personal mode, an invitation allows account enrollment. Garmin confirms the account.
  */
 import { AuthorizationError, CimdFetchError, OAuthProvider, type OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import { MIN_ACCESS_KEY_LENGTH, SERVER_VERSION, type Env } from "../env";
 import { handleMcp } from "../mcp/server";
 import { ACCOUNT_ID, identifyPersonalKey, isSharedPersonal, sharedConfigured } from "../shared/identity";
+import { acceptInvite, hasInvite, INVITE_PATH } from "../shared/invite";
 import { serveView } from "../view/page";
 import { handleWeb } from "../web/app";
 import { connectGarmin } from "../web/key";
@@ -110,7 +111,7 @@ async function authorize(request: Request, env: Env, exec: ExecutionContext): Pr
         const denied = await oauth.denyConsent(request, handle);
         return new Response(null, { status: 302, headers: denied.headers });
       }
-      if (!(await matchesAccessKey(env, String(form.get("access_key") ?? "")))) {
+      if (!shared && !(await matchesAccessKey(env, String(form.get("access_key") ?? "")))) {
         // The handle is not consumed, so the owner can try again on the same page.
         await new Promise((r) => setTimeout(r, 750));
         return html(consentRetryPage(form, handle, needsKey, "Esa contraseña no es correcta.", shared), 401);
@@ -123,7 +124,10 @@ async function authorize(request: Request, env: Env, exec: ExecutionContext): Pr
         }
         const approved = await oauth.approveConsent(request, handle, { scope: [SCOPE] });
         const account = env.PERSONAL_ARCHIVES!.getByName(verified.accountId);
-        const grant = await account.connectGarminKey(verified.key, verified.expires, verified.timeZone);
+        const grant = await account.connectGarminKey(verified.key, await hasInvite(request, env), verified.expires, verified.timeZone);
+        if (!grant) {
+          return html(messagePage("Necesitas una invitación", "Abre el enlace privado de invitación en este navegador y vuelve a iniciar la conexión desde tu IA."), 403, approved.headers);
+        }
         const { redirectTo } = await oauth.completeAuthorization({
           request: approved.request,
           userId: `personal-${verified.accountId}`,
@@ -156,7 +160,12 @@ async function authorize(request: Request, env: Env, exec: ExecutionContext): Pr
     return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, POST" } });
   } catch (err) {
     if (err instanceof AuthorizationError && err.redirectTo) return Response.redirect(err.redirectTo, 302);
-    if (err instanceof AuthorizationError) return html(messagePage("No se puede conectar", `${err.description} Empieza otra vez desde tu app.`), 400);
+    if (err instanceof AuthorizationError) {
+      const message = shared && /not started in this browser|invalid or expired|expired consent/i.test(err.description)
+        ? "El formulario ha caducado o se abrió en otro navegador. Cierra esta pestaña y pulsa Conectar desde tu IA para abrir uno nuevo."
+        : `${err.description} Empieza otra vez desde tu app.`;
+      return html(messagePage("No se puede conectar", message), 400);
+    }
     if (err instanceof CimdFetchError) return html(messagePage("No se puede conectar", "No se ha podido verificar esta app."), 400);
     if (shared) return html(messagePage("No se puede conectar", "Inténtalo de nuevo desde tu IA."), 503);
     throw err;
@@ -170,14 +179,11 @@ async function sharedPages(request: Request, env: Env, ctx: ExecutionContext, ur
   }
   if (!ready) return html(messagePage("Servidor pendiente de configurar", "El administrador debe configurar el acceso al servidor compartido."), 503);
   if (url.pathname === "/authorize") return authorize(request, env, ctx);
+  if (url.pathname.startsWith(INVITE_PATH)) return acceptInvite(request, env, url.pathname);
   if (url.pathname === "/app/borrar") {
     if (request.method !== "POST" || request.headers.get("Origin") !== url.origin) return new Response("Petición no permitida", { status: 403 });
     const form = await request.formData();
     if (form.get("confirm") !== "BORRAR") return html(messagePage("Confirma el borrado", "Escribe BORRAR para borrar tu archivo."), 400);
-    if (!(await matchesAccessKey(env, String(form.get("access_key") ?? "")))) {
-      await new Promise((resolve) => setTimeout(resolve, 750));
-      return html(messagePage("Acceso rechazado", "Revisa la contraseña común."), 401);
-    }
     const verified = await identifyPersonalKey(request, env, form);
     if ("message" in verified) {
       const headers = verified.retryAfter ? new Headers({ "Retry-After": String(verified.retryAfter) }) : undefined;
@@ -189,10 +195,11 @@ async function sharedPages(request: Request, env: Env, ctx: ExecutionContext, ur
   if ((url.pathname === "/" || url.pathname === "/app") && request.method === "GET") {
     return html(layout("Mi Garmin", `<h1>Conecta tu Garmin desde tu IA</h1>
 <p>Añade esta dirección como conector con OAuth.</p><code class="addr">${escapeHtml(url.origin)}/mcp</code>
-<p>Usa la contraseña común y tu propia clave personal de Garmin. Para renovar la clave, vuelve a conectar la IA usando la nueva.</p>
+${await hasInvite(request, env) ? '<p class="box" role="status">Invitación activa en este navegador.</p>' : ''}
+<p>Introduce tu clave personal de Garmin cuando tu IA abra el formulario. Si vas a conectar este perfil por primera vez, abre antes el enlace privado de invitación en el mismo navegador.</p>
+<p>Para renovar la clave, vuelve a conectar la IA usando la nueva.</p>
 <details><summary>Borrar mi archivo</summary><p>Eliminaremos tu archivo de este servidor y cerrarás el acceso de tus conectores.</p>
 <form method="post" action="/app/borrar">
-<label for="access">Contraseña común de acceso</label><input id="access" name="access_key" type="password" required>
 ${garminKeyFields}
 <label for="confirm">Escribe BORRAR para confirmar</label><input id="confirm" name="confirm" autocomplete="off" required>
 <div class="row"><button class="danger">Borrar mi archivo</button></div></form></details>`));

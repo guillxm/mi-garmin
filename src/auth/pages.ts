@@ -83,10 +83,10 @@ ${error ? `<div class="box err">${escapeHtml(error)}</div>` : ""}
 <input type="hidden" name="client_domain" value="${escapeHtml(details.clientDomain ?? "")}">
 <input type="hidden" name="redirect_host" value="${escapeHtml(details.redirectHost)}">
 <input type="hidden" name="loopback" value="${details.redirectIsLoopback ? "1" : ""}">
+${shared ? "<p>Introduce tu clave personal para vincular esta IA con tu cuenta de Garmin.</p>" : `
 <input type="text" name="username" value="mi-garmin" autocomplete="username" hidden>
-<label for="key">${shared ? "Contraseña común de acceso" : "Contraseña de acceso"}</label>
-<input id="key" type="password" name="access_key" autocomplete="current-password" required autofocus placeholder="${shared ? "La que te dio quien administra Mi Garmin" : "La que pusiste al instalarlo"}">
-${shared ? "<p>Introduce tu propia clave personal para vincular esta IA con tu cuenta de Garmin.</p>" : ""}
+<label for="key">Contraseña de acceso</label>
+<input id="key" type="password" name="access_key" autocomplete="current-password" required autofocus placeholder="La que pusiste al instalarlo">`}
 ${needsKey ? garminKeyFields : ""}
 <div class="row"><button type="submit" name="decision" value="deny" formnovalidate>No permitir</button><button class="primary" type="submit" name="decision" value="approve">Permitir</button></div>
 </form>`,

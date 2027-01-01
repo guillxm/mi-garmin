@@ -21,7 +21,7 @@ export function registerSetupTool(server: McpServer, env: Env, origin: string): 
           `Abre ${KEY_SETTINGS_URL} e inicia sesión en Garmin Connect.`,
           "Crea una clave personal y elige 1 año. Cópiala: Garmin solo la enseña una vez.",
           isSharedPersonal(env)
-            ? `Vuelve a conectar ${origin}/mcp en tu IA e introduce la contraseña común y tu nueva clave en el formulario de conexión.`
+            ? `Vuelve a conectar ${origin}/mcp en tu IA e introduce tu nueva clave en el formulario de conexión.`
             : `Abre ${origin}/app, entra con tu contraseña de acceso y pega la clave ahí.`,
           "Vuelve al chat y empieza una conversación nueva para que aparezcan todas las herramientas.",
         ],

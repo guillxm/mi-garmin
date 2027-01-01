@@ -9,6 +9,8 @@ export interface Env {
   SHARED_PERSONAL?: string;
   /** Required in shared mode. Protects stored keys independently of the common password. */
   GARMIN_VAULT_SECRET?: string;
+  /** Private link credential for enrolling new Garmin profiles. */
+  GARMIN_INVITE_SECRET?: string;
   PERSONAL_ARCHIVES?: DurableObjectNamespace<PersonalArchive>;
   /** Set by the OAuth provider for the default handler. */
   OAUTH_PROVIDER?: OAuthHelpers;

@@ -67,6 +67,16 @@ async function call(path: string, init?: RequestInit, settings = shared) {
 
 const json = (body: unknown): RequestInit => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
+async function invite(): Promise<string> {
+  const response = await call(`/invitacion/${env.GARMIN_INVITE_SECRET}`);
+  expect(response.status).toBe(303);
+  expect(response.headers.get("Location")).toBe("/app");
+  expect(response.headers.get("Referrer-Policy")).toBe("no-referrer");
+  const cookie = response.headers.get("Set-Cookie")!;
+  expect(cookie).toContain("Secure; HttpOnly; SameSite=Lax");
+  return cookie.split(";")[0];
+}
+
 async function openConnector() {
   const registered = await call("/register", json({ client_name: "Test IA", redirect_uris: [REDIRECT], token_endpoint_auth_method: "none" }));
   expect(registered.status).toBe(201);
@@ -79,14 +89,14 @@ async function openConnector() {
   });
   const page = await call(`/authorize?${query}`);
   const content = await page.text();
-  expect(content).toContain("Contraseña común de acceso");
+  expect(content).not.toContain('name="access_key"');
   expect(content).toContain('name="garmin_key"');
   const handle = content.match(/name="handle" value="([^"]+)"/)![1];
   const browser = page.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
-  const approve = (garmin_key: string, key = accessKey, origin = ORIGIN, email = "") => call("/authorize", {
+  const approve = (garmin_key: string, { invitation, origin = ORIGIN, email = "" }: { invitation?: string; origin?: string; email?: string } = {}) => call("/authorize", {
     method: "POST",
-    headers: { Origin: origin, Cookie: browser },
-    body: new URLSearchParams({ handle, access_key: key, garmin_key, email, decision: "approve" }),
+    headers: { Origin: origin, Cookie: invitation ? `${browser}; ${invitation}` : browser },
+    body: new URLSearchParams({ handle, garmin_key, email, decision: "approve" }),
   });
   async function token(response: Response) {
     expect(response.status, response.status !== 302 ? await response.text() : undefined).toBe(302);
@@ -105,9 +115,10 @@ async function openConnector() {
   return { approve, token };
 }
 
-async function link(key: string, email?: string) {
+async function link(key: string, { invited = true, email }: { invited?: boolean; email?: string } = {}) {
+  const invitation = invited ? await invite() : undefined;
   const flow = await openConnector();
-  return flow.token(await flow.approve(key, accessKey, ORIGIN, email));
+  return flow.token(await flow.approve(key, { invitation, email }));
 }
 
 function mcp(token: string, method: string, params = {}, settings = shared) {
@@ -128,21 +139,24 @@ async function tool(token: string, name: string, args = {}) {
 }
 
 function erase(key: string, confirm = "BORRAR") {
-  return call("/app/borrar", { method: "POST", headers: { Origin: ORIGIN }, body: new URLSearchParams({ access_key: accessKey, garmin_key: key, confirm }) });
+  return call("/app/borrar", { method: "POST", headers: { Origin: ORIGIN }, body: new URLSearchParams({ garmin_key: key, confirm }) });
 }
 
 describe("shared Garmin Personal API", () => {
-  it("uses the password as an invitation and requires a key with a profile confirmed by Garmin", async () => {
+  it("requires a key with a profile confirmed by Garmin and an invitation for new profiles", async () => {
     expect((await mcp(accessKey, "tools/list")).status).toBe(401);
+    expect((await call("/invitacion/bad-link")).status).toBe(404);
     const flow = await openConnector();
-    expect((await flow.approve("personal-key-anna", "wrong-shared-password")).status).toBe(401);
-    expect((await flow.approve("personal-key-anna", accessKey, "https://elsewhere.example")).status).toBe(403);
+    expect((await flow.approve("personal-key-anna", { origin: "https://elsewhere.example" })).status).toBe(403);
     const missingIdentity = await flow.approve("personal-key-no-profile");
     expect(missingIdentity.status).toBe(503);
     expect(await missingIdentity.text()).toContain("perfil verificable");
     const bad = await flow.approve("invalid-personal-key");
     expect(bad.status).toBe(400);
     expect(await bad.text()).not.toContain("invalid-personal-key");
+    const noInvite = await flow.approve("personal-key-anna");
+    expect(noInvite.status).toBe(403);
+    expect(await noInvite.text()).toContain("Necesitas una invitación");
   });
 
   it("retries a Garmin gateway timeout once and reports a continued outage as an upstream failure", async () => {
@@ -158,8 +172,8 @@ describe("shared Garmin Personal API", () => {
   });
 
   it("keeps live Garmin calls and SQLite data isolated even when the submitted email is the same", async () => {
-    const anna = await link("personal-key-anna", "same@example.com");
-    const pau = await link("personal-key-pau", "same@example.com");
+    const anna = await link("personal-key-anna", { email: "same@example.com" });
+    const pau = await link("personal-key-pau", { email: "same@example.com" });
     await tool(anna, "race_calendar", { action: "add", name: "Carrera personal de Anna", date });
     expect(await tool(anna, "query_archive", { sql: "SELECT name FROM events" })).toMatchObject({ rows: [["Carrera personal de Anna"]] });
     expect(await tool(pau, "query_archive", { sql: "SELECT name FROM events" })).toMatchObject({ rows: [] });
@@ -170,7 +184,7 @@ describe("shared Garmin Personal API", () => {
   it("preserves the archive when the owner renews the Garmin key and removes only the verified account on deletion", async () => {
     const original = await link("personal-key-iris");
     await tool(original, "race_calendar", { action: "add", name: "Carrera a conservar", date });
-    const renewed = await link("personal-key-iris-renewed");
+    const renewed = await link("personal-key-iris-renewed", { invited: false });
     const pau = await link("personal-key-pau");
     expect(await tool(renewed, "query_archive", { sql: "SELECT name FROM events" })).toMatchObject({ rows: [["Carrera a conservar"]] });
     expect((await erase("personal-key-iris-renewed", "no")).status).toBe(400);
@@ -179,5 +193,7 @@ describe("shared Garmin Personal API", () => {
     expect((await mcp(original, "tools/list")).status).toBe(401);
     expect((await mcp(renewed, "tools/list")).status).toBe(401);
     expect((await mcp(pau, "tools/list")).status).toBe(200);
+    const reconnect = await openConnector();
+    expect((await reconnect.approve("personal-key-iris-renewed")).status).toBe(403);
   });
 });

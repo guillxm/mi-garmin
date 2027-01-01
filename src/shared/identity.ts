@@ -20,7 +20,8 @@ export function sharedOrigin(env: Env): string | null {
 export function sharedConfigured(env: Env): boolean {
   return Boolean(sharedOrigin(env) && env.OAUTH_KV && env.PERSONAL_ARCHIVES &&
     /^[A-Za-z0-9_-]{43,128}$/.test(env.GARMIN_VAULT_SECRET ?? "") &&
-    env.GARMIN_VAULT_SECRET !== env.ACCESS_KEY?.trim());
+    /^[A-Za-z0-9_-]{43,128}$/.test(env.GARMIN_INVITE_SECRET ?? "") &&
+    new Set([env.ACCESS_KEY?.trim(), env.GARMIN_VAULT_SECRET, env.GARMIN_INVITE_SECRET]).size === 3);
 }
 
 function hex(bytes: ArrayBuffer): string {
